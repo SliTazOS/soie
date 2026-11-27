@@ -8,4 +8,5 @@ Comment[tr]=Hafif bir Net Tarayıcısı (wayland)
 Exec=wsoie %u
 Icon=soie
 Categories=Network;WebBrowser;
+NotShowIn=LXTaz;LXDE;openbox;
 MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
