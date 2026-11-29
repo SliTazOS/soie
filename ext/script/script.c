@@ -30,7 +30,10 @@
 #include <soie/ext.h>
 #include "digest.h"
 
-#define RUN_MS 5000		/* longest a script may run at once */
+/* longest a script may run at once: a runaway loop stops there, but an
+ * interrupted page is broken for good (its promises reject in silence),
+ * so it is long enough for heavy pages on slow machines */
+#define RUN_MS 30000
 /* JavaScript heap per page: a quarter of the RAM, 256 MB to 1 GB */
 #define MEMORY_MIN (256UL << 20)
 #define MEMORY_MAX (1024UL << 20)

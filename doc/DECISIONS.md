@@ -1693,6 +1693,13 @@ started. In the order they stood in the way:
   outerHTML insertions now call connectedCallback.
 - The script time limit (5 s) counted the time spent waiting for the
   network in a request: it no longer does.
+- The limit is 30 s (2026-11-29, it was 5 s). An interrupted script
+  leaves its page broken: inside a promise job the error is a silent
+  rejection, and every job left in the queue is interrupted at once,
+  as the deadline has passed. vxetable.cn (Vue 3, a table of 100 rows)
+  spent 6 to 18 s in one task here and spun its loader for ever
+  (bug 1086); browsers never stop a script, they ask the user. The
+  cost: a page that loops for ever freezes the window 30 s, not 5.
 - The engine skipped floats and positioned boxes inside inline boxes
   when painting, hit testing and finding text: YouTube's consent dialog
   (position: fixed in an inline element) was never drawn, its backdrop

@@ -33,6 +33,8 @@ each change are in [DECISIONS.md](DECISIONS.md).
   there, like wsoie; `make XSOIE=` leaves it out (Dmitriy Geels).
 
 ### Fixed
+- Heavy pages are no longer broken by the script time limit, 30 s
+  instead of 5: vxetable.cn's table stayed loading for ever.
 - `KeyboardEvent.code` is `Space` for the space bar (it was empty).
 - `ext/media.so` builds with FFmpeg 5 to 9: `AVFrame.duration`,
   `AVChannelLayout`, const demuxers and codecs (Dmitriy Geels).
