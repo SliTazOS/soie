@@ -37,6 +37,12 @@ each change are in [DECISIONS.md](DECISIONS.md).
   instead of 5: vxetable.cn's table stayed loading for ever.
 - A script stopped by the time limit is reported (`SOIE_DEBUG=1`,
   once): inside a promise job the stop was silent.
+- The API answers `Function.prototype.toString` as native code
+  (`function fetch() { [native code] }`), computed styles are
+  `CSSStyleDeclaration`s, `XMLHttpRequestEventTarget` and
+  `XMLHttpRequestUpload` exist: linuxize.com's ad script took soie
+  for a patched browser and left for an error page (it now stops at
+  `iframe.contentWindow`, not done yet).
 - `KeyboardEvent.code` is `Space` for the space bar (it was empty).
 - `ext/media.so` builds with FFmpeg 5 to 9: `AVFrame.duration`,
   `AVChannelLayout`, const demuxers and codecs (Dmitriy Geels).

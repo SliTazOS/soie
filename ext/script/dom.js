@@ -1764,7 +1764,8 @@ const styleHandler = {
 
 /* Computed style: values from the cascade, read on demand */
 function computedStyle(el, pseudo) {
-	const t = {
+	/* a CSSStyleDeclaration, as pages check (instanceof, its tag) */
+	const t = Object.setPrototypeOf({
 		getPropertyValue: (p) => api.style(el, String(p), pseudo || null),
 		getPropertyPriority: () => '',
 		setProperty() {
@@ -1777,13 +1778,14 @@ function computedStyle(el, pseudo) {
 		},
 		item: () => '',
 		length: 0,
-	};
+	}, CSSStyleDeclaration.prototype);
 	return new Proxy(t, {
 		get(o, p) {
-			if (typeof p !== 'string' || p in o)
-				return o[p];
+			/* before the prototype's, which read an inline style */
 			if (p === 'cssText')
 				return '';
+			if (typeof p !== 'string' || p in o)
+				return o[p];
 			return api.style(el, camelToKebab(p), pseudo || null);
 		},
 		set() { return true; },
@@ -5402,7 +5404,12 @@ function fetch(input, init = {}) {
 	});
 }
 
-class XMLHttpRequest extends EventTarget {
+/* XMLHttpRequest's ancestors, as browsers have them: ad scripts test
+ * that they are there (linuxize.com's left the page for an error) */
+class XMLHttpRequestEventTarget extends EventTarget {}
+class XMLHttpRequestUpload extends XMLHttpRequestEventTarget {}
+
+class XMLHttpRequest extends XMLHttpRequestEventTarget {
 	constructor() {
 		super();
 		this.readyState = 0;
@@ -5415,7 +5422,7 @@ class XMLHttpRequest extends EventTarget {
 		this.responseURL = '';
 		this.timeout = 0;
 		this.withCredentials = false;
-		this.upload = new EventTarget();
+		this.upload = new XMLHttpRequestUpload();
 		this._headers = new Headers();
 		this._resHeaders = new Headers();
 		this._aborted = false;
@@ -6618,7 +6625,9 @@ const CSS = {
 	escape: escapeIdent,
 };
 
-function getComputedStyle(el, pseudo) {
+function getComputedStyle(el) {
+	const pseudo = arguments[1];	/* optional: length is 1 */
+
 	check(el);
 	return computedStyle(el, pseudo ? String(pseudo).replace(/^:+/, '') :
 		null);
@@ -7114,7 +7123,8 @@ const globals = {
 	NodeList: Array, HTMLCollection: Array, URL, URLSearchParams,
 	TextEncoder, TextDecoder, Blob, File, FormData, Headers, Request,
 	ReadableStream, Worker,
-	Response, fetch, XMLHttpRequest, AbortController, AbortSignal,
+	Response, fetch, XMLHttpRequest, XMLHttpRequestEventTarget,
+	XMLHttpRequestUpload, AbortController, AbortSignal,
 	Storage, MutationObserver, MutationRecord, IntersectionObserver,
 	IntersectionObserverEntry, ResizeObserver, ResizeObserverEntry,
 	PerformanceObserver, Window, Navigator, Screen, Location, History,
@@ -7206,6 +7216,42 @@ for (const k of ['addEventListener', 'removeEventListener', 'dispatchEvent'])
 		writable: true, configurable: true });
 
 /* A worker's global scope: what does not need a document */
+/*
+ * The API is JavaScript here, native code in browsers: scripts that
+ * look for an API an extension patched (ad and bot checks) read
+ * Function.prototype.toString for "[native code]". linuxize.com sent
+ * its readers to an error page. Every function reachable from the
+ * globals once they are set (getters are not called) answers as a
+ * native one; the page's own functions show their source.
+ */
+const natives = new WeakSet();
+function nativeLook() {
+	const seen = new Set(), todo = [g];
+	const fnString = Function.prototype.toString;
+
+	while (todo.length) {
+		const o = todo.pop();
+		if (o === null || (typeof o !== 'object' &&
+		    typeof o !== 'function') || seen.has(o))
+			continue;
+		seen.add(o);
+		if (typeof o === 'function')
+			natives.add(o);
+		for (const k of Reflect.ownKeys(o)) {
+			const d = Object.getOwnPropertyDescriptor(o, k);
+			if (d)
+				todo.push(d.value, d.get, d.set);
+		}
+		todo.push(Object.getPrototypeOf(o));
+	}
+	Object.defineProperty(Function.prototype, 'toString', {
+		value: { toString() {
+			return natives.has(this) ? 'function ' + this.name +
+				'() { [native code] }' : fnString.call(this);
+		} }.toString, writable: true, configurable: true });
+	natives.add(Function.prototype.toString);
+}
+
 if (api.worker) {
 	class WorkerGlobalScope extends EventTarget {}
 	class DedicatedWorkerGlobalScope extends WorkerGlobalScope {}
@@ -7240,7 +7286,8 @@ if (api.worker) {
 		'MessageChannel', 'MessagePort', 'URL', 'URLSearchParams',
 		'TextEncoder', 'TextDecoder', 'Blob', 'File', 'FormData',
 		'Headers', 'Request', 'Response', 'ReadableStream', 'fetch',
-		'XMLHttpRequest', 'AbortController', 'AbortSignal', 'btoa',
+		'XMLHttpRequest', 'XMLHttpRequestEventTarget',
+		'XMLHttpRequestUpload', 'AbortController', 'AbortSignal', 'btoa',
 		'atob', 'setTimeout', 'setInterval', 'clearTimeout',
 		'clearInterval', 'queueMicrotask', 'structuredClone',
 		'reportError'])
@@ -7251,6 +7298,7 @@ if (api.worker) {
 	handlerProps(g, ['message', 'error', 'messageerror',
 		'unhandledrejection', 'rejectionhandled']);
 	Object.setPrototypeOf(g, DedicatedWorkerGlobalScope.prototype);
+	nativeLook();
 	return;
 }
 for (const k of Object.keys(globals))
@@ -7378,6 +7426,7 @@ g.Audio = function Audio(src) {
 	return el;
 };
 g.Audio.prototype = HTMLAudioElement.prototype;
+nativeLook();
 
 /* The document object: the wrapper C made for the document node */
 api.setDocument = function (d) {
