@@ -582,6 +582,17 @@ static void key_press(uint32_t code)
 	front_key(name, txt, mods());
 }
 
+/* A key let go: its name as the layout has it now (no compose) */
+static void key_release(uint32_t code)
+{
+	xkb_keycode_t kc = code + 8;
+	char txt[64] = "";
+
+	xkb_state_key_get_utf8(kstate, kc, txt, sizeof(txt));
+	front_key_up(key_name(xkb_state_key_get_one_sym(kstate, kc), txt),
+		mods());
+}
+
 static void kb_keymap(void *data, struct wl_keyboard *k, uint32_t format,
 	int32_t fd, uint32_t size)
 {
@@ -640,10 +651,13 @@ static void kb_key(void *data, struct wl_keyboard *k, uint32_t serial,
 	last_serial = serial;
 	if (!kstate)
 		return;
-	if (state == WL_KEYBOARD_KEY_STATE_PRESSED)
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
 		key_press(key);
-	else if (key == repeat_key)
+		return;
+	}
+	if (key == repeat_key)
 		repeat_arm(0, 0);
+	key_release(key);
 }
 
 static void kb_modifiers(void *data, struct wl_keyboard *k,

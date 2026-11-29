@@ -4080,11 +4080,26 @@ int shell_key(struct shell *s, const char *key, const char *text, int mods)
 	return r;
 }
 
+/* A key let go: keyup to the focus, or the body */
+int shell_key_up(struct shell *s, const char *key, int mods)
+{
+	int r;
+
+	if (s->kfocus && !s->pop.sel)
+		return shell_key_up(s->kfocus->kid, key, mods);
+	if (!s->page.doc || pop_check(s))
+		return 0;
+	r = fire(s, s->focus ? s->focus : find_tag(s->page.doc, "body"),
+		"keyup", 0, 0, key, mods);
+	after_scripts(s);
+	return r;
+}
+
 int shell_hover(struct shell *s, int x, int y, char *link, size_t size)
 {
 	soie_node *n, *a;
 	struct frame *f;
-	int kx, ky;
+	int kx, ky, moved = x != s->mx || y != s->my, r;
 
 	*link = '\0';
 	s->mx = x;
@@ -4098,15 +4113,24 @@ int shell_hover(struct shell *s, int x, int y, char *link, size_t size)
 	}
 	n = s->page.doc ? soie_hit_test(s->page.doc, (float)x,
 		(float)(y + s->page.scroll)) : NULL;
+	r = is_text_control(n) ? SHELL_TEXT : SHELL_ARROW;
 	if ((a = ancestor(n, "a")) && soie_element_get_attr(a, "href")) {
 		char *abs = soie_url_resolve(s->page.url,
 			soie_element_get_attr(a, "href"));
 
 		snprintf(link, size, "%s", abs);
 		free(abs);
-		return SHELL_HAND;
+		r = SHELL_HAND;
 	}
-	return is_text_control(n) ? SHELL_TEXT : SHELL_ARROW;
+	/* the page follows the pointer (games, drawing): no button held,
+	 * a drag is the selection's; below the content, the root has it */
+	if (s->page.doc && moved && (n || (n = find_tag(s->page.doc,
+	    "html")))) {
+		fire(s, n, "pointermove", (float)x, (float)y, NULL, 0);
+		fire(s, n, "mousemove", (float)x, (float)y, NULL, 0);
+		after_scripts(s);
+	}
+	return r;
 }
 
 int shell_hit(struct shell *s, int x, int y, char *link, char *image,

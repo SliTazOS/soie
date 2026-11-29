@@ -942,6 +942,14 @@ void front_key(const char *k, const char *text, int mods)
 		dirty |= D_PAGE;
 }
 
+void front_key_up(const char *k, int mods)
+{
+	if (field != F_NONE)
+		return;
+	shell_key_up(sh, k, mods);
+	dirty |= D_PAGE;
+}
+
 void front_motion(int x, int y)
 {
 	soie_node *n;

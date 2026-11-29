@@ -43,6 +43,8 @@ void front_expose(void);
 /* Input. Keys are DOM key values, a letter as typed ("l", "L") also
  * with Ctrl; text is what the key typed, in UTF-8; mods SOIE_MOD_*. */
 void front_key(const char *key, const char *text, int mods);
+/* A key let go: keyup for the page, unless the bars have the keys */
+void front_key_up(const char *key, int mods);
 /* Buttons numbered as X does: 1 left, 2 middle, 3 right, 4 and 5 the
  * wheel, 8 back, 9 forward. */
 void front_button(int button, int x, int y, int mods);

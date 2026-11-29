@@ -846,7 +846,19 @@ static gboolean key_press(GtkWidget *w, GdkEventKey *e)
 
 static gboolean key_release(GtkWidget *w, GdkEventKey *e)
 {
-	return gtk_im_context_filter_keypress(SOIE_VIEW(w)->im, e);
+	SoieView *v = SOIE_VIEW(w);
+	const char *k;
+	char buf[16];
+
+	if (gtk_im_context_filter_keypress(v->im, e))
+		return TRUE;
+	/* keyup for the page: games know a key held */
+	if (!(k = key_name(e->keyval, buf, sizeof(buf))))
+		return FALSE;
+	shell_key_up(v->sh, k, mods_of(e->state));
+	redraw_soon(v);
+	tick_soon(v);
+	return FALSE;
 }
 
 static gboolean focus_in(GtkWidget *w, GdkEventFocus *e)

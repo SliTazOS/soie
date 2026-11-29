@@ -21,6 +21,7 @@
 #include <sys/shm.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/XKBlib.h>
 #include <X11/Xatom.h>
 #include <X11/keysym.h>
 #include <X11/cursorfont.h>
@@ -346,6 +347,20 @@ static void key(XKeyEvent *e)
 	front_key(key_name(ks, txt, n), txt, mods(e->state));
 }
 
+/* A key let go: its name without the input method (it only looks at
+ * presses) */
+static void key_up(XKeyEvent *e)
+{
+	char raw[64], txt[256];
+	KeySym ks = NoSymbol;
+	int n;
+
+	n = XLookupString(e, raw, sizeof(raw), &ks, NULL);
+	n = to_utf8(raw, n, txt);
+	txt[n] = '\0';
+	front_key_up(key_name(ks, txt, n), mods(e->state));
+}
+
 /* Window */
 
 static int trapped;
@@ -551,9 +566,9 @@ int main(int argc, char **argv)
 	XEvent ev;
 	Atom wm_delete;
 	XClassHint class = { "xsoie", "Xsoie" };
-	long mask = ExposureMask | KeyPressMask | ButtonPressMask |
-		ButtonReleaseMask | PointerMotionMask | StructureNotifyMask |
-		FocusChangeMask;
+	long mask = ExposureMask | KeyPressMask | KeyReleaseMask |
+		ButtonPressMask | ButtonReleaseMask | PointerMotionMask |
+		StructureNotifyMask | FocusChangeMask;
 	int i, late = 0;
 
 	if ((i = front_start("xsoie", argc, argv, &win_w, &win_h)) >= 0)
@@ -563,6 +578,9 @@ int main(int argc, char **argv)
 		fputs("xsoie: cannot open the display\n", stderr);
 		return 1;
 	}
+	/* a key held repeats its press alone, without releases between:
+	 * keyup comes once, when it is let go */
+	XkbSetDetectableAutoRepeat(dpy, True, NULL);
 	a_utf8 = XInternAtom(dpy, "UTF8_STRING", False);
 	a_clipboard = XInternAtom(dpy, "CLIPBOARD", False);
 	a_targets = XInternAtom(dpy, "TARGETS", False);
@@ -661,6 +679,10 @@ int main(int argc, char **argv)
 		case KeyPress:
 			last = ev.xkey.time;
 			key(&ev.xkey);
+			late = 1;
+			break;
+		case KeyRelease:
+			key_up(&ev.xkey);
 			late = 1;
 			break;
 		case SelectionNotify:

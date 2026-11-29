@@ -2403,8 +2403,13 @@ on the same frozen DOM.
 - Events: capture, target and bubble phases, once, passive, signal,
   handleEvent objects, on* attributes and properties, preventDefault
   reported to the host so that it skips the default action (link,
-  submit, checkbox). The host sends mouse (down, up, click), key
-  (keydown, input), focus, blur, change and submit events.
+  submit, checkbox). The host sends mouse (down, up, click, and move
+  without a button held, with pointermove), key (keydown, keyup,
+  input), focus, blur, change and submit events. A key held repeats
+  its keydown alone (X's detectable auto-repeat; Wayland's repeat is
+  the front's own): keyup comes once, as in Firefox and Chrome.
+  mousemove fires only when the point moved, and not during a drag,
+  which selects text.
 - Timers, requestAnimationFrame (16 ms) and the like live in JS; the
   host asks `soie_script_tick()` for the delay to the next one and
   waits on its event loop meanwhile. Promise jobs run after every

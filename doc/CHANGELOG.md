@@ -17,6 +17,11 @@ each change are in [DECISIONS.md](DECISIONS.md).
   are third-party for cookies; it never downloads a file nor asks for
   a login. 16 a page, three deep. `soie_document_frames()` in
   libsoie, no ABI change.
+- `keyup`, `mousemove` and `pointermove` reach the page: a key held
+  repeats its keydown alone and comes up once (games know a key held),
+  the pointer's moves without a button go to the element under it.
+  `shell_key_up()` in the shell, in xsoie (detectable auto-repeat),
+  wsoie and SoieView.
 
 ### Changed
 - `browser/xsoie` is built and installed only when its libraries are
