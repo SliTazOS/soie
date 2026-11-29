@@ -98,6 +98,27 @@ int soie_layout_damage(soie_node *doc, float *rects, int max);
  */
 int soie_layout_images(soie_node *doc);
 
+/*
+ * Element scrolling: an element whose overflow is hidden, auto or
+ * scroll has its content moved by its offset. soie_element_scroll()
+ * moves it to x, y (kept within its content, painted again: see
+ * soie_layout_damage()); -1 when el is not such a box. Before a
+ * layout, the offset is kept for the first one.
+ * soie_element_scroll_info() gives its offset x, y, its scrollable
+ * width and height (scrollWidth, scrollHeight) and its padding box's
+ * (clientWidth, clientHeight) in v[0..5].
+ * soie_scroll_wheel() scrolls by dx, dy the nearest element under page
+ * point x, y whose overflow is auto or scroll and that can still move
+ * that way: that element, or NULL when the page is to scroll.
+ */
+int soie_element_scroll(soie_node *el, float x, float y);
+/* A number that changes when an element scrolled: what was painted
+ * before is to be painted again (its damage is in soie_layout_damage()) */
+unsigned long soie_layout_scrolls(const soie_node *doc);
+int soie_element_scroll_info(const soie_node *el, float *v);
+soie_node *soie_scroll_wheel(soie_node *doc, float x, float y, float dx,
+	float dy);
+
 /* Deepest element under page point (x, y), or NULL. */
 soie_node *soie_hit_test(soie_node *doc, float x, float y);
 

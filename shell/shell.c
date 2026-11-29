@@ -160,6 +160,7 @@ struct shell {
 	int bgra, painted_scroll;
 	soie_node *painted;
 	unsigned long painted_gen;
+	unsigned long painted_scrolls;	/* soie_layout_scrolls() then */
 	/* Something changed that the engine's damage does not see: a page,
 	 * a stage, a resource (images, fonts), another size */
 	int damage_full;
@@ -4266,6 +4267,20 @@ void shell_scroll(struct shell *s, int dy)
 			}
 		}
 	}
+	/* an element under the pointer whose overflow scrolls, while it
+	 * can go that way; then the page */
+	if (s->page.doc) {
+		soie_node *n = soie_scroll_wheel(s->page.doc, (float)s->mx,
+			(float)(s->my + s->page.scroll), 0, (float)dy);
+
+		if (n) {
+			if (s->page.loading == L_NONE) {
+				fire(s, n, "scroll", 0, 0, NULL, 0);
+				after_scripts(s);
+			}
+			return;
+		}
+	}
 	s->page.scroll += dy;
 	clamp_scroll(s);
 }
@@ -4637,6 +4652,10 @@ int shell_tick(struct shell *s, int *repaint)
 	m = apply_late(s, repaint);
 	if (m >= 0 && (t < 0 || m < t))
 		t = m;
+	/* an element scrolled (a script, the wheel): its damage to paint */
+	if (s->page.doc && s->painted == s->page.doc &&
+	    soie_layout_scrolls(s->page.doc) != s->painted_scrolls && !*repaint)
+		*repaint = 1;
 	m = refresh_wait(s);
 	if (m >= 0 && (t < 0 || m < t))
 		t = m;
@@ -4825,6 +4844,7 @@ void shell_paint(struct shell *s, unsigned char *rgba, int stride)
 	paint_cost(s, t0);
 	s->painted_scroll = s->page.scroll;
 	s->painted_gen = s->painted ? soie_document_generation(s->painted) : 0;
+	s->painted_scrolls = s->painted ? soie_layout_scrolls(s->painted) : 0;
 	/* what changed until now is painted (the first call starts the
 	 * engine's tracking) */
 	if (s->page.doc)
@@ -4916,6 +4936,7 @@ int shell_paint_changed(struct shell *s, unsigned char *rgba, int stride,
 		px += r[i][2] * r[i][3];
 	}
 	s->painted_gen = soie_document_generation(s->page.doc);
+	s->painted_scrolls = soie_layout_scrolls(s->page.doc);
 	debug(3, "paint %d rects, %d px, %.3f s", k, px, now_s() - t0);
 	paint_cost(s, t0);
 	return k;
@@ -4926,7 +4947,8 @@ int shell_paint_changed(struct shell *s, unsigned char *rgba, int stride,
 static int page_changed(struct shell *s)
 {
 	return s->page.doc && s->painted == s->page.doc &&
-		soie_document_generation(s->page.doc) != s->painted_gen;
+		(soie_document_generation(s->page.doc) != s->painted_gen ||
+		soie_layout_scrolls(s->page.doc) != s->painted_scrolls);
 }
 
 int shell_paint_scroll(struct shell *s, unsigned char *rgba, int stride,

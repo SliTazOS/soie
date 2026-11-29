@@ -7,6 +7,10 @@ by RMSE (the 38 sites survey of 2026-11-03).
 
 ## Rendering, in the plan
 
+- Element scrolling, what is left (the wheel and scripts are in):
+  keys (arrows, Page Down, Space) for the element last clicked,
+  dragging its bar, `scroll-behavior: smooth`, scroll snap, the
+  `scroll` event of the page itself.
 - Iframes, the next steps (the first, pages without scripts, is in):
   scripts in an iframe's page, in a runtime of its own (embedded
   videos, maps); a realm shared with same-origin parents

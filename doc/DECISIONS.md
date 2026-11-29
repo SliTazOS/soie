@@ -1713,6 +1713,30 @@ started. In the order they stood in the way:
   spent 6 to 18 s in one task here and spun its loader for ever
   (bug 1086); browsers never stop a script, they ask the user. The
   cost: a page that loops for ever freezes the window 30 s, not 5.
+- Element scrolling (2026-11-29): only the page scrolled; a box that
+  clipped its overflow showed its first rows for ever, and scrollTop
+  was 0 (chats, logs, code blocks, side bars, the terminal of a game,
+  lost-root). The offset lives on the element (scx, scy of the node:
+  it outlives the boxes); after a layout, scroll_apply() moves each
+  scroll container's content by it, as stick_apply() moves sticky
+  boxes, and scroll_undo() puts it back before the next. Nothing
+  else learns of it: paint, hit test, rects, selection and find
+  read the moved boxes. A script's or the wheel's scroll moves the
+  content and paints the padding box again (soie_layout_scrolls()
+  tells the shell, which compares it with what it painted); no
+  layout. Scrollable size: the content's border boxes and fragments
+  from the padding box's corner, plus the padding after (CSS Overflow
+  3's scrollable overflow, margins of the last child counted);
+  inside a nested container only its own box. Fixed boxes stay with
+  the view; an absolute box whose containing block is outside the
+  container still moves with it (browsers leave it). The wheel goes
+  to the nearest auto or scroll container under the pointer that can
+  move that way, the page after it (hidden ones scroll by script
+  only, as specified). Bars are overlay thumbs, 5 px, taking no room:
+  classic 15 px bars would change every width. Keyboard scrolling of
+  an element and dragging its bar: not yet. The hit test now skips
+  what a box clips outside its padding box. WPT subset unchanged
+  (66 + 51 before and after).
 - localStorage on disk (2026-11-29): games kept no score and sites
   forgot their settings at each start. One JSON file per origin,
   written by C (api.storage(), mode 0600, `.new` then rename) next to

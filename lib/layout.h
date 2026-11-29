@@ -122,6 +122,10 @@ struct box {
 	/* the rows its subtree may paint, for a paint to leave it when
 	 * they are out of the canvas: ink_bounds() (paint.c) */
 	float iy0, iy1;
+	/* a box whose overflow scrolls (scroll_apply()): how far its
+	 * content is moved now, and its scrollable size from the padding
+	 * box's corner (scrollWidth, scrollHeight) */
+	float scx, scy, ow, oh;
 };
 
 /* A box that position: sticky or fixed moves with the scroll offset:
@@ -149,6 +153,9 @@ struct layout {
 	struct stick *sticks;
 	int nsticks, capsticks, listed;
 	int inked;		/* the boxes' iy0, iy1 are those of this tree */
+	/* the boxes whose overflow scrolls, parents first (scroll_apply()) */
+	struct box **scrollers;
+	int nscrollers, capscrollers;
 };
 
 /* damage.c: around a layout, the focus moved, the document freed */
@@ -188,6 +195,13 @@ void translate(struct box *b, float dx, float dy);
  * layout; moved for the document's scroll offset after it, and when the
  * offset changes (damage set: what moved is to paint again) */
 void stick_undo(struct layout *l);
+/* Element scrolling: content moved by the elements' offsets after a
+ * layout, back before the next */
+int scroll_box(const struct box *b);
+void scroll_apply(struct layout *l);
+void scroll_undo(struct layout *l);
+void scroll_set(soie_node *doc, struct layout *l, struct box *b, float x,
+	float y);
 void stick_apply(soie_node *doc, struct layout *l, int damage);
 /* The same for a box moved with the flow it is in (static positions) */
 void translate_flow(struct box *b, float dx, float dy);

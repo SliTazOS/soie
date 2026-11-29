@@ -37,6 +37,18 @@ each change are in [DECISIONS.md](DECISIONS.md).
   timers at most once a second and no animation frames, as browsers
   do: a busy page in a tab behind froze the one in front.
   `shell_visible()` in the shell.
+- Elements scroll: a box whose overflow is hidden, auto or scroll
+  moves its content by its offset. The wheel scrolls the element under
+  the pointer while it can go that way (auto and scroll only), then
+  the page; a thin bar over its edge shows where it is. Scripts get
+  and set `scrollTop`, `scrollLeft`, read `scrollWidth`,
+  `scrollHeight`, and call `scroll()`, `scrollTo()`, `scrollBy()`;
+  `scrollIntoView()` scrolls the elements around too; a `scroll`
+  event comes to the element. `clientWidth` and `clientHeight` are
+  the padding box's, `clientTop` and `clientLeft` its borders.
+  What a box clips is no longer hit out of it. `soie_element_scroll()`,
+  `soie_element_scroll_info()`, `soie_scroll_wheel()` and
+  `soie_layout_scrolls()` in libsoie.
 - `localStorage` is kept on disk: one JSON file per origin (a `file:`
   page has its folder for origin) in `~/.local/share/soie/storage`,
   `$SOIE_STORAGE` to put it elsewhere, empty for memory only; private

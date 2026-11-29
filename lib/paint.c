@@ -102,6 +102,38 @@ static int clips(const struct box *b)
 		!kw(b->style, P_OVERFLOW_Y, "visible"));
 }
 
+/*
+ * The scroll bars of a box whose overflow scrolls by the user's hand
+ * (auto, scroll) and that has more to show: a thin thumb over its
+ * content, at its padding box's right and bottom edges, grey enough to
+ * be seen on dark and light pages. They take no room (overlay bars, as
+ * GTK's and phones' are).
+ */
+static void paint_scrollbars(struct canvas *c, const struct box *b)
+{
+	static const unsigned char grey[4] = { 128, 128, 128, 160 };
+	float x = b->x - b->p[3], y = b->y - b->p[0];
+	float w = b->w + b->p[1] + b->p[3], h = b->h + b->p[0] + b->p[2];
+	float t, n;
+
+	if (b->oh > h + 0.5f && h > 12 && (kw(b->style, P_OVERFLOW_Y,
+	    "auto") || kw(b->style, P_OVERFLOW_Y, "scroll"))) {
+		t = h - 4;
+		n = t * h / b->oh;
+		n = n < 16 ? 16 : n;
+		fill_rect(c, x + w - 7, y + 2 + (t - n) * b->scy /
+			(b->oh - h), 5, n, grey);
+	}
+	if (b->ow > w + 0.5f && w > 12 && (kw(b->style, P_OVERFLOW_X,
+	    "auto") || kw(b->style, P_OVERFLOW_X, "scroll"))) {
+		t = w - 4;
+		n = t * w / b->ow;
+		n = n < 16 ? 16 : n;
+		fill_rect(c, x + 2 + (t - n) * b->scx / (b->ow - w),
+			y + h - 7, n, 5, grey);
+	}
+}
+
 /* A form control, which paints its own box inside */
 static int control(const struct box *b)
 {
@@ -2555,6 +2587,8 @@ static void paint_box(struct canvas *c, struct box *b, int stacking)
 			paint_box(c, flist[i], 0);
 		nfl = fbase;
 	}
+	if (scroll_box(b))
+		paint_scrollbars(c, b);
 	if (rk)
 		mask_pop(c, &rsave);
 	c->cx0 = cx0;

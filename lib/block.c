@@ -2172,3 +2172,191 @@ void stick_undo(struct layout *l)
 		}
 	}
 }
+
+/*
+ * Element scrolling (CSS Overflow 3). A box whose overflow is hidden,
+ * auto or scroll is a scroll container: after a layout its content is
+ * moved by its element's offset (scx, scy of the node), as sticky boxes
+ * are, so that painting, hit testing, rects and the selection see it
+ * where it shows; the overflow clip hides what is out. Fixed boxes do
+ * not move with it, they follow the view. The root's and the body's
+ * overflow is the view's: the page scrolls them.
+ */
+int scroll_box(const struct box *b)
+{
+	const soie_node *n = b->node;
+
+	return n && n->type == SOIE_ELEMENT && b->style && b->parent &&
+		(b->type == B_BLOCK || b->type == B_ATOMIC) &&
+		!(b->flags & BF_ANON) &&
+		!(n->ns == SOIE_NS_HTML && (!strcmp(n->name, "html") ||
+		!strcmp(n->name, "body"))) &&
+		((!kw(b->style, P_OVERFLOW_X, "visible") &&
+		!kw(b->style, P_OVERFLOW_X, "clip")) ||
+		(!kw(b->style, P_OVERFLOW_Y, "visible") &&
+		!kw(b->style, P_OVERFLOW_Y, "clip")));
+}
+
+static int fixed_box(const struct box *b)
+{
+	return b->style && b->type != B_INLINE && b->type != B_TEXT &&
+		kw(b->style, P_POSITION, "fixed");
+}
+
+/* How far the content reaches right and down (r[0], r[1]): border
+ * boxes and fragments; inside a scroll container only its own box */
+static void scroll_reach(const struct box *b, float *r, int depth)
+{
+	const struct box *c;
+	int i;
+
+	for (i = 0; i < b->nfrags; i++) {
+		const struct frag *f = &b->frags[i];
+
+		if (f->x + f->w > r[0])
+			r[0] = f->x + f->w;
+		if (f->y + f->h > r[1])
+			r[1] = f->y + f->h;
+	}
+	for (c = b->first; c; c = c->next) {
+		if (fixed_box(c))
+			continue;
+		if (c->type != B_INLINE && c->type != B_TEXT &&
+		    c->type != B_BREAK) {
+			float x1 = c->x + c->w + c->p[1] + c->b[1] + c->m[1];
+			float y1 = c->y + c->h + c->p[2] + c->b[2] + c->m[2];
+
+			if (x1 > r[0])
+				r[0] = x1;
+			if (y1 > r[1])
+				r[1] = y1;
+			if (scroll_box(c))
+				continue;
+		}
+		if (depth < 512)
+			scroll_reach(c, r, depth + 1);
+	}
+}
+
+/* Moves the content of b, not b: its lines, fragments and children */
+static void scroll_move(struct box *b, float dx, float dy)
+{
+	struct box *c;
+	int i;
+
+	if (!dx && !dy)
+		return;
+	for (i = 0; i < b->nlines; i++) {
+		b->lines[i].x += dx;
+		b->lines[i].y += dy;
+		b->lines[i].baseline += dy;
+	}
+	for (i = 0; i < b->nfrags; i++) {
+		b->frags[i].x += dx;
+		b->frags[i].y += dy;
+		b->frags[i].baseline += dy;
+	}
+	for (c = b->first; c; c = c->next)
+		if (!fixed_box(c))
+			move(c, dx, dy, 0);
+}
+
+/* The offsets an element may have, from 0 to its scrollable size less
+ * its padding box */
+static void scroll_clamp(const struct box *b, float *x, float *y)
+{
+	float mx = b->ow - (b->w + b->p[1] + b->p[3]);
+	float my = b->oh - (b->h + b->p[0] + b->p[2]);
+
+	*x = *x > mx ? mx : *x;
+	*y = *y > my ? my : *y;
+	*x = *x > 0 ? *x : 0;
+	*y = *y > 0 ? *y : 0;
+	*x = floorf(*x + 0.5f);
+	*y = floorf(*y + 0.5f);
+}
+
+static void scroll_list(struct layout *l, struct box *b, int depth)
+{
+	struct box *c;
+
+	if (scroll_box(b)) {
+		soie_node *n = b->node;
+		float r[2], x0 = b->x - b->p[3], y0 = b->y - b->p[0];
+
+		/* its size where the flow put the content: the padding box
+		 * at least, the content's reach and the padding after it */
+		r[0] = x0;
+		r[1] = y0;
+		scroll_reach(b, r, 0);
+		b->ow = r[0] + b->p[1] - x0;
+		b->oh = r[1] + b->p[2] - y0;
+		if (b->ow < b->w + b->p[1] + b->p[3])
+			b->ow = b->w + b->p[1] + b->p[3];
+		if (b->oh < b->h + b->p[0] + b->p[2])
+			b->oh = b->h + b->p[0] + b->p[2];
+		scroll_clamp(b, &n->u.el.scx, &n->u.el.scy);
+		b->scx = n->u.el.scx;
+		b->scy = n->u.el.scy;
+		scroll_move(b, -b->scx, -b->scy);
+		if (l->nscrollers == l->capscrollers) {
+			l->capscrollers = l->capscrollers ?
+				l->capscrollers * 2 : 8;
+			l->scrollers = xrealloc(l->scrollers,
+				(size_t)l->capscrollers * sizeof(*l->scrollers));
+		}
+		l->scrollers[l->nscrollers++] = b;
+	}
+	if (depth < 512)
+		for (c = b->first; c; c = c->next)
+			scroll_list(l, c, depth + 1);
+}
+
+/* After a layout: each scroll container's content where its offset
+ * puts it, parents first (a nested one measures what it holds after
+ * its parent moved it, all of it moved alike) */
+void scroll_apply(struct layout *l)
+{
+	l->nscrollers = 0;
+	if (l->root)
+		scroll_list(l, l->root, 0);
+}
+
+/* Before the next: back where the flow left them, children first */
+void scroll_undo(struct layout *l)
+{
+	int i;
+
+	for (i = l->nscrollers - 1; i >= 0; i--) {
+		struct box *b = l->scrollers[i];
+
+		scroll_move(b, b->scx, b->scy);
+		b->scx = b->scy = 0;
+	}
+	l->nscrollers = 0;
+}
+
+/* An element scrolled to x, y: its content moves, its padding box is
+ * painted again */
+void scroll_set(soie_node *doc, struct layout *l, struct box *b, float x,
+	float y)
+{
+	float r[4];
+
+	scroll_clamp(b, &x, &y);
+	b->node->u.el.scx = x;
+	b->node->u.el.scy = y;
+	if (x == b->scx && y == b->scy)
+		return;
+	scroll_move(b, b->scx - x, b->scy - y);
+	b->scx = x;
+	b->scy = y;
+	doc->u.doc->scrolls++;
+	if (l->inked)
+		ink_bounds(b);
+	r[0] = b->x - b->p[3];
+	r[1] = b->y - b->p[0];
+	r[2] = b->x + b->w + b->p[1];
+	r[3] = b->y + b->h + b->p[2];
+	damage_rect(doc, r);
+}

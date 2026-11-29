@@ -1208,6 +1208,44 @@ static JSValue n_rect(JSContext *js, JSValueConst this, int argc,
 	return a;
 }
 
+/* api.scrollInfo(el): [scrollLeft, scrollTop, scrollWidth,
+ * scrollHeight, clientWidth, clientHeight] of an element whose
+ * overflow scrolls, else null */
+static JSValue n_scroll_info(JSContext *js, JSValueConst this, int argc,
+	JSValueConst *argv)
+{
+	float v[6];
+	JSValue a;
+	int i;
+	NODE(0, n);
+
+	(void)this;
+	soie_document_update(ctx_of(js)->doc);
+	if (soie_element_scroll_info(n, v))
+		return JS_NULL;
+	a = JS_NewArray(js);
+	for (i = 0; i < 6; i++)
+		JS_SetPropertyUint32(js, a, (uint32_t)i,
+			JS_NewFloat64(js, v[i]));
+	return a;
+}
+
+/* api.scrollElement(el, x, y): false when el does not scroll */
+static JSValue n_scroll_element(JSContext *js, JSValueConst this,
+	int argc, JSValueConst *argv)
+{
+	double x = 0, y = 0;
+	NODE(0, n);
+
+	(void)this;
+	if (argc > 2) {
+		JS_ToFloat64(js, &x, argv[1]);
+		JS_ToFloat64(js, &y, argv[2]);
+	}
+	soie_document_update(ctx_of(js)->doc);
+	return JS_NewBool(js, !soie_element_scroll(n, (float)x, (float)y));
+}
+
 static JSValue n_style(JSContext *js, JSValueConst this, int argc,
 	JSValueConst *argv)
 {
@@ -3461,6 +3499,8 @@ static const JSCFunctionListEntry natives[] = {
 	JS_CFUNC_DEF("query", 3, n_query),
 	JS_CFUNC_DEF("byId", 2, n_by_id),
 	JS_CFUNC_DEF("rect", 1, n_rect),
+	JS_CFUNC_DEF("scrollInfo", 1, n_scroll_info),
+	JS_CFUNC_DEF("scrollElement", 3, n_scroll_element),
 	JS_CFUNC_DEF("linkSheet", 2, n_link_sheet),
 	JS_CFUNC_DEF("style", 3, n_style),
 	JS_CFUNC_DEF("pageHeight", 0, n_page_height),

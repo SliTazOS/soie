@@ -1344,6 +1344,7 @@ void layout_free(struct layout *l)
 {
 	box_free(l->root);
 	free(l->sticks);
+	free(l->scrollers);
 	free(l);
 }
 
@@ -1367,8 +1368,10 @@ int soie_layout_document(soie_node *doc, int width, int height)
 	damage_before(doc);
 	/* the images that were on their way */
 	images_retry(doc);
-	if (old)
+	if (old) {
 		stick_undo(old);
+		scroll_undo(old);
+	}
 	old_tree = old && old->rules == l->rules ? old : NULL;
 	new_tree = l;
 	nctrs = clevel = counters_seen = 0;
@@ -1384,6 +1387,7 @@ int soie_layout_document(soie_node *doc, int width, int height)
 	doc->u.doc->layout = l;
 	doc->u.doc->lay_w = (int)l->width;
 	doc->u.doc->lay_h = (int)l->height;
+	scroll_apply(l);
 	stick_apply(doc, l, 0);
 	damage_after(doc);
 	/* images this layout took: kept boxes show them too */
@@ -1486,6 +1490,14 @@ static soie_node *hit(struct box *b, float x, float y, int depth)
 
 	if (depth > HIT_DEPTH)
 		return NULL;
+	/* what a box clips is not hit out of its padding box (a list
+	 * scrolled up is not over what is above it) */
+	if (b->style && b->parent && b->type != B_INLINE &&
+	    (!kw(b->style, P_OVERFLOW_X, "visible") ||
+	    !kw(b->style, P_OVERFLOW_Y, "visible")) &&
+	    !inside(x, y, b->x - b->p[3], b->y - b->p[0],
+	    b->w + b->p[1] + b->p[3], b->h + b->p[0] + b->p[2]))
+		goto own;
 	for (c = b->first; c; c = c->next)
 		n++;
 	if (n > 32)
@@ -1545,6 +1557,7 @@ static soie_node *hit(struct box *b, float x, float y, int depth)
 		free(kids);
 	if (r)
 		return r;
+own:
 	if (b->type != B_INLINE && b->node && hittable(b->style) &&
 	    inside(x, y, b->x - b->p[3] - b->b[3], b->y - b->p[0] - b->b[0],
 		   b->w + b->p[1] + b->p[3] + b->b[1] + b->b[3],
@@ -1664,6 +1677,81 @@ struct box *element_box(const soie_node *el)
 	    b->node == el)
 		return b;
 	return find_box(l->root, el);
+}
+
+int soie_element_scroll(soie_node *el, float x, float y)
+{
+	struct box *b;
+
+	if (el->type != SOIE_ELEMENT)
+		return -1;
+	if (x != x || y != y)
+		return -1;
+	if (!(b = element_box(el)) || !scroll_box(b)) {
+		/* not laid out yet: the next layout takes it */
+		if (!b) {
+			el->u.el.scx = x > 0 ? x : 0;
+			el->u.el.scy = y > 0 ? y : 0;
+		}
+		return -1;
+	}
+	scroll_set(el->doc, el->doc->u.doc->layout, b, x, y);
+	return 0;
+}
+
+unsigned long soie_layout_scrolls(const soie_node *doc)
+{
+	return doc->type == SOIE_DOCUMENT ? doc->u.doc->scrolls : 0;
+}
+
+int soie_element_scroll_info(const soie_node *el, float *v)
+{
+	struct box *b;
+
+	if (el->type != SOIE_ELEMENT || !(b = element_box(el)) ||
+	    !scroll_box(b))
+		return -1;
+	v[0] = b->scx;
+	v[1] = b->scy;
+	v[2] = b->ow;
+	v[3] = b->oh;
+	v[4] = b->w + b->p[1] + b->p[3];
+	v[5] = b->h + b->p[0] + b->p[2];
+	return 0;
+}
+
+/* Can the wheel scroll b by d on that axis (0 x, 1 y) */
+static int wheel_room(const struct box *b, int axis, float d)
+{
+	int p = axis ? P_OVERFLOW_Y : P_OVERFLOW_X;
+	float at = axis ? b->scy : b->scx;
+	float max = axis ? b->oh - (b->h + b->p[0] + b->p[2]) :
+		b->ow - (b->w + b->p[1] + b->p[3]);
+
+	if (!d || !(kw(b->style, p, "auto") || kw(b->style, p, "scroll")))
+		return 0;
+	return d < 0 ? at > 0 : at < max - 0.5f;
+}
+
+soie_node *soie_scroll_wheel(soie_node *doc, float x, float y, float dx,
+	float dy)
+{
+	soie_node *n;
+	struct box *b;
+
+	if (doc->type != SOIE_DOCUMENT || !doc->u.doc->layout)
+		return NULL;
+	for (n = soie_hit_test(doc, x, y); n; n = n->parent) {
+		if (n->type != SOIE_ELEMENT || !(b = element_box(n)) ||
+		    !scroll_box(b))
+			continue;
+		if (wheel_room(b, 1, dy) || wheel_room(b, 0, dx)) {
+			scroll_set(doc, doc->u.doc->layout, b,
+				b->scx + dx, b->scy + dy);
+			return n;
+		}
+	}
+	return NULL;
 }
 
 int soie_element_rect(const soie_node *el, float *x, float *y, float *w,

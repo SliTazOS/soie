@@ -493,6 +493,30 @@ function retarget(a, b) {
  * evPaths, not on the event: a page would read closed trees there.
  */
 const evPaths = new WeakMap();
+/*
+ * An element scrolled by a script: x or y null keeps that axis. Its
+ * scroll event comes in a task, one for all the changes made until
+ * then, as the rendering step sends it in browsers.
+ */
+const scrolled = new Set();
+function scrollElement(el, x, y) {
+	const s = api.scrollInfo(el);
+	if (!s)
+		return;
+	api.scrollElement(el, x === null ? s[0] : x, y === null ? s[1] : y);
+	const t = api.scrollInfo(el);
+	if (!t || (t[0] === s[0] && t[1] === s[1]))
+		return;
+	if (!scrolled.size)
+		addTimer(() => {
+			const all = [...scrolled];
+			scrolled.clear();
+			for (const e of all)
+				dispatch(e, new Event('scroll'));
+		}, 0, [], false);
+	scrolled.add(el);
+}
+
 function dispatch(target, ev) {
 	const path = [target], rel = ev.relatedTarget;
 	/* a relatedTarget in a shadow tree: retargeted as target is */
@@ -2090,45 +2114,122 @@ class Element extends Node {
 	get clientWidth() {
 		if (this === document.documentElement)
 			return api.viewport()[0];
+		const s = api.scrollInfo(this);
+		if (s)
+			return Math.round(s[4]);
 		const r = api.rect(this);
 		return r ? Math.round(r[2]) : 0;
 	}
 	get clientHeight() {
 		if (this === document.documentElement)
 			return api.viewport()[1];
+		const s = api.scrollInfo(this);
+		if (s)
+			return Math.round(s[5]);
 		const r = api.rect(this);
 		return r ? Math.round(r[3]) : 0;
 	}
-	get clientTop() { return 0; }
-	get clientLeft() { return 0; }
+	/* its top and left borders */
+	get clientTop() {
+		if (!api.rect(this))
+			return 0;
+		return Math.round(parseFloat(api.style(this,
+			'border-top-width')) || 0);
+	}
+	get clientLeft() {
+		if (!api.rect(this))
+			return 0;
+		return Math.round(parseFloat(api.style(this,
+			'border-left-width')) || 0);
+	}
+	/* the page's for the root and the body, else the element's when
+	 * its overflow scrolls (api.scrollInfo()) */
 	get scrollWidth() {
 		if (this === document.documentElement || this === document.body)
 			return api.viewport()[0];
-		return this.clientWidth;
+		const s = api.scrollInfo(this);
+		return s ? Math.round(s[2]) : this.clientWidth;
 	}
 	get scrollHeight() {
 		if (this === document.documentElement || this === document.body)
 			return Math.max(api.pageHeight(), api.viewport()[1]);
-		return this.clientHeight;
+		const s = api.scrollInfo(this);
+		return s ? Math.round(s[3]) : this.clientHeight;
 	}
 	get scrollTop() {
-		return this === document.documentElement || this === document.body ?
-			api.viewport()[3] : 0;
+		if (this === document.documentElement || this === document.body)
+			return api.viewport()[3];
+		const s = api.scrollInfo(this);
+		return s ? s[1] : 0;
 	}
 	set scrollTop(v) {
 		if (this === document.documentElement || this === document.body)
 			api.scroll(api.viewport()[2], +v || 0);
+		else
+			scrollElement(this, null, +v || 0);
 	}
-	get scrollLeft() { return 0; }
-	set scrollLeft(v) {}
-	scrollIntoView() {
+	get scrollLeft() {
+		if (this === document.documentElement || this === document.body)
+			return api.viewport()[2];
+		const s = api.scrollInfo(this);
+		return s ? s[0] : 0;
+	}
+	set scrollLeft(v) {
+		if (this === document.documentElement || this === document.body)
+			api.scroll(+v || 0, api.viewport()[3]);
+		else
+			scrollElement(this, +v || 0, null);
+	}
+	scrollIntoView(arg) {
+		const end = arg === false || (arg && arg.block === 'end');
+		const nearest = arg && arg.block === 'nearest';
+		/* the elements that scroll, inner first, then the page */
+		for (let a = this.parentElement; a && a !== document.body &&
+		     a !== document.documentElement; a = a.parentElement) {
+			const s = api.scrollInfo(a);
+			const r = api.rect(this), ar = api.rect(a);
+			if (!s || !r || !ar)
+				continue;
+			const top = ar[1] + a.clientTop, bottom = top + s[5];
+			let d = end ? r[1] + r[3] - bottom : r[1] - top;
+			if (nearest)
+				d = r[1] < top ? r[1] - top :
+					r[1] + r[3] > bottom ?
+					Math.min(r[1] + r[3] - bottom, r[1] - top) : 0;
+			if (d)
+				scrollElement(a, null, s[1] + d);
+		}
 		const r = api.rect(this);
-		if (r)
-			api.scroll(0, r[1]);
+		if (!r)
+			return;
+		const v = api.viewport();
+		if (nearest && r[1] >= v[3] && r[1] + r[3] <= v[3] + v[1])
+			return;
+		api.scroll(v[2], end ? r[1] + r[3] - v[1] : r[1]);
 	}
-	scroll() {}
-	scrollTo() {}
-	scrollBy() {}
+	scroll(x, y) { this.scrollTo(x, y); }
+	scrollTo(x, y) {
+		if (this === document.documentElement || this === document.body)
+			return g.scrollTo(x, y);
+		if (x && typeof x === 'object')
+			scrollElement(this, x.left === undefined ? null :
+				+x.left || 0, x.top === undefined ? null :
+				+x.top || 0);
+		else
+			scrollElement(this, +x || 0, +y || 0);
+	}
+	scrollBy(x, y) {
+		if (this === document.documentElement || this === document.body)
+			return g.scrollBy(x, y);
+		const s = api.scrollInfo(this);
+		if (!s)
+			return;
+		if (x && typeof x === 'object')
+			scrollElement(this, s[0] + (+x.left || 0),
+				s[1] + (+x.top || 0));
+		else
+			scrollElement(this, s[0] + (+x || 0), s[1] + (+y || 0));
+	}
 	/* What a custom element keeps to itself: its shadow root even
 	 * closed, its states (:state()), its value in a form. The
 	 * validity is kept and nothing more, a form does not take the

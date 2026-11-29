@@ -67,6 +67,7 @@ struct docinfo {
 	int anchor;	/* the selection's other end in it, caret: none */
 	struct soie_node *all;	/* anext list */
 	unsigned long gen;	/* bumped by every change */
+	unsigned long scrolls;	/* bumped when an element scrolls */
 	/* what soie_document_update() redoes */
 	unsigned long styled_gen;
 	/* subtrees to restyle, or all of them */
@@ -149,6 +150,9 @@ struct soie_node {
 			const struct style *before, *after;
 			struct box *box;	/* its box in layout box_tree */
 			unsigned long box_tree;
+			/* how far its content is scrolled, when its
+			 * overflow clips (soie_element_scroll()) */
+			float scx, scy;
 		} el;
 		struct {
 			char *data;
