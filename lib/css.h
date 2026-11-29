@@ -232,6 +232,7 @@ int sellist_has_anchor(const struct sellist *l, const soie_node *el);
 int sellist_has_may_change(const struct sellist *l, const soie_node *n,
 	const char *name, const char *old);
 int sellist_has_sibling(const struct sellist *l);
+int sellist_reads_attr(const struct sellist *l, const char *name);
 
 /* Values (values.c) */
 

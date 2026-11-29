@@ -1498,6 +1498,26 @@ int sellist_has_may_change(const struct sellist *l, const soie_node *n,
 	return 0;
 }
 
+/* Does a compound of l test attribute name ([name], [name=v]...)? Yes
+ * for & too: the parent rule's selector is not looked at here. */
+int sellist_reads_attr(const struct sellist *l, const char *name)
+{
+	const struct simple *s;
+	int i, j, k;
+
+	for (i = 0; l && i < l->n; i++)
+		for (j = 0; j < l->c[i].n; j++)
+			for (k = 0; k < l->c[i].c[j].n; k++) {
+				s = &l->c[i].c[j].s[k];
+				if ((s->type == SEL_ATTR &&
+				    ascii_ieq(s->name, name)) ||
+				    s->type == SEL_NEST ||
+				    (s->args && sellist_reads_attr(s->args, name)))
+					return 1;
+			}
+	return 0;
+}
+
 /* Has l a :has() whose argument starts with + or ~? Its anchor is
  * then a previous sibling of what changes, not an ancestor. */
 int sellist_has_sibling(const struct sellist *l)

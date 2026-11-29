@@ -197,6 +197,7 @@ struct styledb {
 	unsigned sig;
 	unsigned long serial;	/* which rules: boxes keep their styles */
 	int sel_flags;		/* SF_*: what changes can reach */
+	int reads_style;	/* a selector tests [style] */
 	int incomplete;		/* a sheet or font comes later: */
 	char **pending;		/* their URLs, asked again at a restyle */
 	int npending;
@@ -807,6 +808,8 @@ static void keep_sel(struct styledb *db, struct sellist *s)
 	db->sels[db->nsels++] = s;
 	f = sellist_flags(s);
 	db->sel_flags |= f;
+	if (!db->reads_style)
+		db->reads_style = sellist_reads_attr(s, "style");
 	if (f & (SF_HAS << SF_DEEP)) {
 		if (db->nanchors == db->capanchors) {
 			db->capanchors = db->capanchors ?
@@ -3080,11 +3083,13 @@ char *document_base(soie_node *doc, const char *base)
  * whole subtree must be restyled (the changed element, siblings a
  * deep selector looks at), SELF when only their own match may have
  * changed (an ancestor for a subject :has(), a sibling for a subject
- * :first-child or +): restyled alone, their subtree follows only when
- * their style changed. Past MAX_DIRTY marks, or for a deep :has(),
- * everything restyles.
+ * :first-child or +, an element whose style attribute changed):
+ * restyled alone, their subtree follows only when their style
+ * changed. Past MAX_DIRTY marks, or for a deep :has(), everything
+ * restyles. A table of 100 rows that a script fills marks 2300 cells:
+ * 512 restyled whole pages of 13 000 elements (0.5 s each).
  */
-#define MAX_DIRTY 512
+#define MAX_DIRTY 8192
 enum { SELF = 1, SUBTREE = 2 };
 
 /* In the document, shadow trees of its hosts included */
@@ -3144,6 +3149,15 @@ void style_changed_attr(soie_node *n, int kind, const char *name,
 
 	if (!db || doc->u.doc->restyle_all || !n->parent || !connected(n))
 		return;
+	/* the style attribute: no selector reads it (but [style]), only
+	 * the element's own declarations changed. Restyled alone, its
+	 * subtree only as far as what it gives changed (style_marked()):
+	 * scripts that move or size boxes restyled whole tables. */
+	if (kind == CH_ATTR && name && !strcmp(name, "style") &&
+	    !db->reads_style) {
+		mark(n, SELF);
+		return;
+	}
 	f = db->sel_flags;
 	if (f & (SF_HAS << SF_DEEP))
 		for (i = 0; i < db->nanchors; i++) {
@@ -3331,6 +3345,60 @@ static int depth_of(const soie_node *n)
 	return d;
 }
 
+/* Do a and b give the same to what inherits from them? */
+static int same_inherited(const struct style *a, const struct style *b)
+{
+	int i;
+
+	if (a->vars != b->vars)
+		return 0;
+	for (i = 0; i < NPROPS; i++)
+		if (props[i].inherited &&
+		    memcmp(&a->v[i], &b->v[i], sizeof(a->v[i])))
+			return 0;
+	return 1;
+}
+
+/* n's style changed, not what its children inherit: they are styled
+ * again, and further down only below a child whose style changed (an
+ * inherit of a property that is not inherited, a display a flex parent
+ * blockifies). A host or a slot: all of its flat subtree. */
+static void restyle_children(struct styledb *db, soie_node *n,
+	const soie_node *scope)
+{
+	const struct style *st, *b, *a;
+	soie_node *c = n->first;
+	int down;
+
+	while (c && c != n) {
+		down = 0;
+		if (c->type == SOIE_ELEMENT && (c->u.el.shadow ||
+		    is_html(c, TAG_SLOT))) {
+			style_tree(db, c, 0, scope);
+		} else if (c->type == SOIE_ELEMENT) {
+			st = c->u.el.style;
+			b = c->u.el.before;
+			a = c->u.el.after;
+			style_one(db, c, scope);
+			if (st != c->u.el.style || b != c->u.el.before ||
+			    a != c->u.el.after) {
+				if (st && same_inherited(st, c->u.el.style))
+					down = 1;
+				else
+					style_tree(db, c, 1, scope);
+			}
+		}
+		if (down && c->first) {
+			c = c->first;
+			continue;
+		}
+		while (c != n && !c->next)
+			c = c->parent;
+		if (c != n)
+			c = c->next;
+	}
+}
+
 /* The marked elements, unless an ancestor's subtree covers them (a
  * host's covers its shadow tree). Ancestors first: their subtree may
  * cover more marks. */
@@ -3339,15 +3407,20 @@ static void style_marked(struct styledb *db, soie_node *doc)
 	const struct style *st, *before, *after;
 	const soie_node *scope;
 	soie_node *n, *a, *c;
-	int i, depth, maxd = 0, d;
+	int i, depth, maxd = 0, *dep;
 
-	for (i = 0; i < doc->u.doc->ndirty; i++)
-		if ((d = depth_of(doc->u.doc->dirty[i])) > maxd)
-			maxd = d;
+	/* depths once (-1 out of the document): thousands of marks */
+	dep = xmalloc((size_t)doc->u.doc->ndirty * sizeof(*dep) + 1);
+	for (i = 0; i < doc->u.doc->ndirty; i++) {
+		n = doc->u.doc->dirty[i];
+		dep[i] = connected(n) ? depth_of(n) : -1;
+		if (dep[i] > maxd)
+			maxd = dep[i];
+	}
 	for (depth = 0; depth <= maxd; depth++)
 		for (i = 0; i < doc->u.doc->ndirty; i++) {
 			n = doc->u.doc->dirty[i];
-			if (!n->dirty || !connected(n) || depth_of(n) != depth)
+			if (!n->dirty || dep[i] != depth)
 				continue;
 			for (a = node_above(n); a && a->type != SOIE_DOCUMENT;
 			     a = node_above(a))
@@ -3366,8 +3439,16 @@ static void style_marked(struct styledb *db, soie_node *doc)
 				    before == n->u.el.before &&
 				    after == n->u.el.after)
 					continue;
-				n->dirty = SUBTREE;	/* covers the marks below */
-				style_tree(db, n, 1, scope);
+				if (st && !n->u.el.shadow &&
+				    !is_html(n, TAG_SLOT) &&
+				    same_inherited(st, n->u.el.style)) {
+					/* the marks below stay theirs */
+					restyle_children(db, n, scope);
+				} else {
+					/* covers the marks below */
+					n->dirty = SUBTREE;
+					style_tree(db, n, 1, scope);
+				}
 			} else {
 				style_tree(db, n, 0, scope);
 			}
@@ -3381,6 +3462,7 @@ static void style_marked(struct styledb *db, soie_node *doc)
 				if (c->type == SOIE_ELEMENT)
 					style_tree(db, c, 0, scope);
 		}
+	free(dep);
 }
 
 static unsigned hash_str(const char *s, unsigned h)
