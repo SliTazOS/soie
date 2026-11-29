@@ -660,7 +660,9 @@ int main(int argc, char **argv)
 			late = 1;
 			break;
 		case ButtonRelease:
-			front_release();
+			if (ev.xbutton.button < 4 || ev.xbutton.button > 7)
+				front_release(ev.xbutton.x, ev.xbutton.y,
+					mods(ev.xbutton.state) & ~SOIE_MOD_ALT);
 			late = 1;
 			break;
 		case MotionNotify:

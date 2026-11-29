@@ -178,7 +178,8 @@ class KeyboardEvent extends UIEvent {
 	constructor(type, init = {}) {
 		super(type, init);
 		this.key = init.key || '';
-		this.code = init.code || (this.key.length === 1 ?
+		this.code = init.code || (this.key === ' ' ? 'Space' :
+			this.key.length === 1 ?
 			(/[a-z]/i.test(this.key) ? 'Key' + this.key.toUpperCase() :
 			 /[0-9]/.test(this.key) ? 'Digit' + this.key : '') :
 			this.key);
@@ -641,6 +642,7 @@ function composedPath(ev) {
 /* Events from the host: dispatch(target or null, type, init) */
 const MOUSE = /^(click|dblclick|mouse(down|up|move|over|out|enter|leave)|contextmenu|auxclick)$/;
 const POINTER = /^pointer/;
+const MOVE = /^(mouse|pointer)move$/;
 const NO_BUBBLE = /^(focus|blur|load|unload|error|abort|scroll|resize|mouseenter|mouseleave|pointerenter|pointerleave|loadstart|loadend|progress|play|pause|playing|ended|timeupdate|durationchange|volumechange|loadeddata|loadedmetadata|canplay|canplaythrough|seeking|seeked|waiting|emptied|ratechange|invalid|toggle)$/;
 const NOT_CANCELABLE = /^(input|change|focus|blur|focusin|focusout|load|unload|error|scroll|resize|mouseenter|mouseleave|DOMContentLoaded|readystatechange|keyup|play|pause|ended|timeupdate)$/;
 /* UI events, out of shadow trees to their hosts (UI Events, composed) */
@@ -654,7 +656,10 @@ api.dispatch = function (target, type, init) {
 		t === document), cancelable: !NOT_CANCELABLE.test(type),
 		composed: COMPOSED.test(type),
 		clientX: init.clientX, clientY: init.clientY,
-		button: init.button, buttons: type === 'mousedown' ? 1 : 0,
+		/* a move's init.button is the buttons held (the host's) */
+		button: MOVE.test(type) ? 0 : init.button,
+		buttons: MOVE.test(type) ? init.button :
+			/down$/.test(type) ? 1 : 0,
 		shiftKey: !!(init.mods & 1), ctrlKey: !!(init.mods & 2),
 		altKey: !!(init.mods & 4), metaKey: !!(init.mods & 8),
 		key: init.key, detail: 1, view: g };

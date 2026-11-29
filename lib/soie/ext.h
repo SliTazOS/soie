@@ -247,7 +247,8 @@ typedef struct {
 typedef struct {
 	const char *type;	/* "click", "keydown", "input", "submit"... */
 	float x, y;		/* mouse: viewport coordinates */
-	int button;		/* 0 main, 1 middle, 2 secondary */
+	int button;		/* 0 main, 1 middle, 2 secondary; moves:
+				 * the buttons held (1 main) */
 	int mods;		/* SOIE_MOD_* */
 	const char *key;	/* keys: the DOM key value ("a", "Enter") */
 } soie_event;

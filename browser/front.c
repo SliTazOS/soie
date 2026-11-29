@@ -1095,10 +1095,13 @@ void front_button(int button, int x, int y, int mods)
 	press_select(x, y, mods);
 }
 
-void front_release(void)
+void front_release(int x, int y, int mods)
 {
 	char *t;
 
+	/* the page's mouseup, when the press was on it */
+	shell_release(sh, x, y - BAR, mods);
+	dirty |= D_PAGE;
 	drag = -1;
 	if (selecting && (t = shell_selection(sh))) {
 		tk_copy(0, t);	/* the PRIMARY selection */

@@ -1129,6 +1129,13 @@ static gboolean button_release(GtkWidget *w, GdkEventButton *e)
 	SoieView *v = SOIE_VIEW(w);
 	char *text;
 
+	/* the page's mouseup, when the press was on it */
+	if (e->button <= 3) {
+		shell_release(v->sh, DEV(v, e->x), DEV(v, e->y),
+			mods_of(e->state));
+		redraw_soon(v);
+		tick_soon(v);
+	}
 	if (e->button != 1 || !v->selecting)
 		return FALSE;
 	v->selecting = FALSE;

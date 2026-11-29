@@ -181,13 +181,17 @@ int shell_loading(shell *s, const char **text);
 /* Input. mods are SOIE_MOD_*. Keys are DOM key values ("Enter",
  * "ArrowLeft", "a"), text what the key typed, in UTF-8. */
 void shell_click(shell *s, int x, int y, int mods);
+/* The button let go: mouseup (and pointerup) for the page, when the
+ * press was on it */
+void shell_release(shell *s, int x, int y, int mods);
 /* 1 when the page took the key, 2 when it only scrolled the page, 0
  * when it is the front's (with Ctrl, Alt or Meta: its shortcuts) */
 int shell_key(shell *s, const char *key, const char *text, int mods);
 /* A key let go (keyup for the page); 1 when a script cancelled it */
 int shell_key_up(shell *s, const char *key, int mods);
 /* The cursor for x,y; the link under it in link, or "". The page gets
- * pointermove and mousemove when x,y moved. */
+ * pointermove and mousemove when x,y moved (with a button held, it
+ * gets them from shell_select_to()). */
 int shell_hover(shell *s, int x, int y, char *link, size_t size);
 /* What is at x,y, for a context menu: the link and the image there
  * (absolute URLs, "" for none), 1 when it is a text field. */

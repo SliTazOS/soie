@@ -168,6 +168,9 @@ struct shell {
 	char *pending_nav;	/* a script's navigation, done after it */
 	char *pending_open;	/* a script's new window, after it too */
 	int in_input;		/* in the user's click or key */
+	soie_node *pressed;	/* the page's document while a button is
+				 * down on it: mouseup comes at the release */
+	int press_md;		/* its mousedown was cancelled: no selection */
 	int pending_replace;
 	char *refresh_url;	/* <meta http-equiv=refresh> */
 	double refresh_at;
@@ -3639,12 +3642,16 @@ static void click(struct shell *s, int x, int y, int mods)
 		soie_node *was = NULL;
 		int box = 0;
 
+		fire(s, n, "pointerdown", (float)x, cy, NULL, mods);
 		md = fire(s, n, "mousedown", (float)x, cy, NULL, mods);
+		/* mouseup comes at the release (shell_release()); the click
+		 * and its default actions stay at the press */
+		s->pressed = s->page.doc;
+		s->press_md = md;
 		/* the press puts the caret in a text field, unless a
-		 * handler cancelled it: mouseup and click see it there */
+		 * handler cancelled it: the click sees it there */
 		if (!md && is_text_control(n))
 			field_click(s, n, x, y, mods);
-		fire(s, n, "mouseup", (float)x, cy, NULL, mods);
 		/* a checkbox or a radio changes before its click event, and
 		 * goes back if a handler cancels it (HTML 4.10.5.4): handlers
 		 * read the new state (React's controlled checkboxes) */
@@ -3765,6 +3772,8 @@ void shell_click(struct shell *s, int x, int y, int mods)
 	debug(2, "click %d,%d (scroll %d)", x, y, s->page.scroll);
 	s->in_input++;
 	s->pop.ate = 0;
+	s->pressed = NULL;
+	s->press_md = 0;
 	if (pop_check(s)) {
 		pop_click(s, x, y);
 		s->pop.ate = 1;
@@ -4080,6 +4089,52 @@ int shell_key(struct shell *s, const char *key, const char *text, int mods)
 	return r;
 }
 
+/* The page's target at x,y: what is there, else the root (below the
+ * content, or out of the view during a drag) */
+static soie_node *pointer_target(struct shell *s, int x, int y)
+{
+	soie_node *n = soie_hit_test(s->page.doc, (float)x,
+		(float)(y + s->page.scroll));
+
+	return n ? n : find_tag(s->page.doc, "html");
+}
+
+/* pointermove and mousemove; buttons: those held (1 the main one) */
+static void pointer_move(struct shell *s, soie_node *n, int x, int y,
+	int buttons)
+{
+	soie_event ev;
+
+	if (!n)
+		return;
+	memset(&ev, 0, sizeof(ev));
+	ev.x = (float)x;
+	ev.y = (float)y;
+	ev.button = buttons;	/* a move's button is the buttons held */
+	ev.type = "pointermove";
+	soie_script_event(s->page.doc, n, &ev);
+	ev.type = "mousemove";
+	soie_script_event(s->page.doc, n, &ev);
+	after_scripts(s);
+}
+
+void shell_release(struct shell *s, int x, int y, int mods)
+{
+	soie_node *n;
+
+	if (!s->pressed || s->pressed != s->page.doc) {
+		s->pressed = NULL;
+		return;
+	}
+	s->pressed = NULL;
+	n = pointer_target(s, x, y);
+	if (!n)
+		return;
+	fire(s, n, "pointerup", (float)x, (float)y, NULL, mods);
+	fire(s, n, "mouseup", (float)x, (float)y, NULL, mods);
+	after_scripts(s);
+}
+
 /* A key let go: keyup to the focus, or the body */
 int shell_key_up(struct shell *s, const char *key, int mods)
 {
@@ -4122,14 +4177,10 @@ int shell_hover(struct shell *s, int x, int y, char *link, size_t size)
 		free(abs);
 		r = SHELL_HAND;
 	}
-	/* the page follows the pointer (games, drawing): no button held,
-	 * a drag is the selection's; below the content, the root has it */
-	if (s->page.doc && moved && (n || (n = find_tag(s->page.doc,
-	    "html")))) {
-		fire(s, n, "pointermove", (float)x, (float)y, NULL, 0);
-		fire(s, n, "mousemove", (float)x, (float)y, NULL, 0);
-		after_scripts(s);
-	}
+	/* the page follows the pointer (games, drawing); below the
+	 * content, the root has it. With a button held, shell_select_to() */
+	if (s->page.doc && moved)
+		pointer_move(s, n ? n : find_tag(s->page.doc, "html"), x, y, 0);
 	return r;
 }
 
@@ -4420,6 +4471,10 @@ int shell_select_start(struct shell *s, int x, int y, int unit)
 	 * an iframe's: no selection there yet */
 	if (s->pop.sel || s->pop.ate || frame_at(s, x, y, &kx, &ky))
 		return 0;
+	/* a page that cancelled the mousedown (a game, a drag of its own)
+	 * gets no text selection, as in browsers */
+	if (s->press_md)
+		return 0;
 	had = sel_rects(s) > 0;
 	s->sel.doc = NULL;
 	s->fdrag = 0;
@@ -4459,6 +4514,13 @@ int shell_select_start(struct shell *s, int x, int y, int unit)
 
 int shell_select_to(struct shell *s, int x, int y)
 {
+	/* a drag on the page: its moves, the main button held */
+	if (s->pressed && s->pressed == s->page.doc &&
+	    (x != s->mx || y != s->my)) {
+		s->mx = x;
+		s->my = y;
+		pointer_move(s, pointer_target(s, x, y), x, y, 1);
+	}
 	/* the button held over an open list: it follows the pointer */
 	if (pop_check(s))
 		return pop_hover(s, x, y);

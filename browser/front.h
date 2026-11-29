@@ -48,7 +48,8 @@ void front_key_up(const char *key, int mods);
 /* Buttons numbered as X does: 1 left, 2 middle, 3 right, 4 and 5 the
  * wheel, 8 back, 9 forward. */
 void front_button(int button, int x, int y, int mods);
-void front_release(void);
+/* A button let go at x,y (the window's) */
+void front_release(int x, int y, int mods);
 void front_motion(int x, int y);
 /* The wheel, dy pixels down */
 void front_wheel(int dy);

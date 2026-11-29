@@ -2403,13 +2403,20 @@ on the same frozen DOM.
 - Events: capture, target and bubble phases, once, passive, signal,
   handleEvent objects, on* attributes and properties, preventDefault
   reported to the host so that it skips the default action (link,
-  submit, checkbox). The host sends mouse (down, up, click, and move
-  without a button held, with pointermove), key (keydown, keyup,
-  input), focus, blur, change and submit events. A key held repeats
-  its keydown alone (X's detectable auto-repeat; Wayland's repeat is
-  the front's own): keyup comes once, as in Firefox and Chrome.
-  mousemove fires only when the point moved, and not during a drag,
-  which selects text.
+  submit, checkbox). The host sends mouse (down, up, click, move,
+  with their pointer twins but click), key (keydown, keyup, input),
+  focus, blur, change and submit events. A key held repeats its
+  keydown alone (X's detectable auto-repeat; Wayland's repeat is the
+  front's own): keyup comes once, as in Firefox and Chrome. mousemove
+  fires only when the point moved; during a drag (shell_select_to())
+  with `buttons` 1, carried in soie_event.button for moves.
+- mouseup comes at the release (shell_release(), to the element under
+  the pointer, or the root), but click stays at the press with its
+  default actions: the order is mousedown, click, mouseup, not the
+  browsers' mousedown, mouseup, click. Moving the click to the release
+  would move every default action (links, boxes, submit, lists) in
+  three fronts, and decide when a drag is not a click; to do when a
+  page needs it. A cancelled mousedown starts no text selection.
 - Timers, requestAnimationFrame (16 ms) and the like live in JS; the
   host asks `soie_script_tick()` for the delay to the next one and
   waits on its event loop meanwhile. Promise jobs run after every

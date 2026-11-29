@@ -22,12 +22,18 @@ each change are in [DECISIONS.md](DECISIONS.md).
   the pointer's moves without a button go to the element under it.
   `shell_key_up()` in the shell, in xsoie (detectable auto-repeat),
   wsoie and SoieView.
+- A drag reaches the page: mouseup and pointerup come when the button
+  is let go (they came with mousedown, at the press), mousemove and
+  pointermove follow the pointer meanwhile with `buttons` 1, and
+  pointerdown comes before mousedown. A page that cancels the
+  mousedown gets no text selection. `shell_release()` in the shell.
 
 ### Changed
 - `browser/xsoie` is built and installed only when its libraries are
   there, like wsoie; `make XSOIE=` leaves it out (Dmitriy Geels).
 
 ### Fixed
+- `KeyboardEvent.code` is `Space` for the space bar (it was empty).
 - `ext/media.so` builds with FFmpeg 5 to 9: `AVFrame.duration`,
   `AVChannelLayout`, const demuxers and codecs (Dmitriy Geels).
 

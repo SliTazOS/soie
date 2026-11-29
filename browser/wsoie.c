@@ -735,7 +735,7 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial,
 	(void)t;
 	last_serial = serial;
 	if (state == WL_POINTER_BUTTON_STATE_RELEASED)
-		front_release();
+		front_release(ptr_x, ptr_y, mods() & ~SOIE_MOD_ALT);
 	else if (b)
 		front_button(b, ptr_x, ptr_y, mods() & ~SOIE_MOD_ALT);
 }
