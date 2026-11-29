@@ -172,8 +172,10 @@ static void walk(struct table *t, const struct box *b, struct dent *d,
 		d = entry(t, b->node);
 		if (!(b->flags & BF_PSEUDO))
 			d->st = st;
+		/* the box's stamp, not the node's: the node has the
+		 * change already when the old tree is summed up */
 		if (dom_painted(b->node))
-			MIX(d->sig, b->node->lchg);
+			MIX(d->sig, b->lchg);
 		if (!strcmp(b->node->name, "video") ||
 		    !strcmp(b->node->name, "audio"))
 			MIX(d->sig, media);

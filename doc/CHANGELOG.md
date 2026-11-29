@@ -62,6 +62,14 @@ each change are in [DECISIONS.md](DECISIONS.md).
   there, like wsoie; `make XSOIE=` leaves it out (Dmitriy Geels).
 
 ### Fixed
+- `requestAnimationFrame` gives its callbacks `performance.now()` time
+  (it gave the engine's own clock), and frames come on a steady 60 Hz
+  grid instead of 16 ms after the last one: a game stepping at 60 Hz
+  no longer stutters every second or so.
+- A script that changes an inline SVG (an attribute of a shape or of a
+  `<g>`) gets it painted again in xsoie, wsoie and Toile: the damage
+  compared the old tree with the node's stamp of now, so it saw no
+  change; soie-render, which paints all of it, hid it.
 - Heavy pages are no longer broken by the script time limit, 30 s
   instead of 5: vxetable.cn's table stayed loading for ever.
 - A script stopped by the time limit is reported (`SOIE_DEBUG=1`,

@@ -12,9 +12,11 @@ setTimeout(() => {
 	log('task');
 	Promise.resolve().then(() => log('its microtask'));
 	requestAnimationFrame(t => {
-		log('frame 1', typeof t);
+		var p = performance.now();
+		log('frame 1', typeof t, t <= p && p - t < 100);	/* now's clock */
 		box.style.width = '200px';	/* seen by resize observers now */
-		requestAnimationFrame(() => log('frame 2, the next one'));
+		requestAnimationFrame(t2 => log('frame 2, the next one',
+			t2 - t > 15));
 		Promise.resolve().then(() => log('frame microtask'));
 	});
 }, 0);

@@ -781,6 +781,43 @@ static void test_hostile_depth(void)
 
 /* The hit test in lines: a link inside a span is the link, and the
  * padding of nested inline boxes is the innermost one's. */
+/* A change inside an SVG is damage: the old tree's signature is the
+ * stamp its box had, not the node's, which has the change already */
+static void test_damage_svg(void)
+{
+	static const char page[] = "<body style=\"margin:0\"><p>text</p>"
+		"<svg width=100 height=100><g id=g><circle id=c cx=50 cy=20 "
+		"r=10 fill=red /></g></svg>";
+	soie_node *doc = soie_html_parse(page, sizeof(page) - 1, NULL), *g, *c;
+	soie_node **q;
+	float r[16];
+	size_t n;
+	int k;
+
+	q = soie_query(doc, "#g", 1, &n);
+	g = q && n ? q[0] : NULL;
+	free(q);
+	q = soie_query(doc, "#c", 1, &n);
+	c = q && n ? q[0] : NULL;
+	free(q);
+	CHECK(g && c);
+	CHECK(soie_style_document(doc, NULL) == 0);
+	soie_layout_document(doc, 200, 200);
+	CHECK(soie_layout_damage(doc, r, 4) == -1);	/* starts tracking */
+	soie_element_set_attr(g, "transform", "translate(0,40)");
+	CHECK(soie_style_document(doc, NULL) == 0);
+	soie_layout_document(doc, 200, 200);
+	k = soie_layout_damage(doc, r, 4);
+	CHECK(k == 1 && r[2] >= 100 && r[3] >= 100);
+	soie_element_set_attr(c, "cy", "60");
+	CHECK(soie_style_document(doc, NULL) == 0);
+	soie_layout_document(doc, 200, 200);
+	CHECK(soie_layout_damage(doc, r, 4) == 1);
+	soie_layout_document(doc, 200, 200);	/* nothing changed */
+	CHECK(soie_layout_damage(doc, r, 4) == 0);
+	soie_node_free(doc);
+}
+
 static void test_hit_inline(void)
 {
 	static const char page[] = "<body style=\"margin:0\">"
@@ -882,6 +919,7 @@ int main(void)
 	test_deep();
 	test_hostile_depth();
 	test_hit_inline();
+	test_damage_svg();
 	test_sheet_urls();
 	printf("unit: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
 	return failures != 0;

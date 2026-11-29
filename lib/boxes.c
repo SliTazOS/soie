@@ -59,6 +59,8 @@ struct box *box_new(int type, const struct style *st, soie_node *node)
 	b->type = (unsigned char)type;
 	b->style = st;
 	b->node = node;
+	if (node && node->type == SOIE_ELEMENT)
+		b->lchg = node->lchg;
 	b->iw = b->ih = -1;
 	return b;
 }

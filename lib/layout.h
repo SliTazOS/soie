@@ -74,6 +74,7 @@ struct box {
 	unsigned char role;	/* table part, R_* */
 	const struct style *style;
 	soie_node *node;	/* NULL for anonymous boxes */
+	unsigned long lchg;	/* node's lchg when built: what it painted */
 	struct box *parent, *first, *last, *next;
 	char *text;		/* B_TEXT after white-space processing */
 	size_t len;

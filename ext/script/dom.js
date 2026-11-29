@@ -6283,6 +6283,7 @@ function margins(s, w, h) {
  * next step is due, -1 when nothing waits for one.
  */
 const frameCallbacks = new Map();
+const FRAME = 1000 / 60;
 let frameIds = 0, lastFrame = -1e9, observersNew = false;
 
 function frameWanted() {
@@ -6301,14 +6302,16 @@ api.frame = function () {
 	if (!frameWanted())
 		return frameCallbacks.size || intersectionObservers.size ||
 			resizeObservers.size || resting.size ? 100 : -1;
-	if (now - lastFrame < 16)
-		return 16 - (now - lastFrame);
-	lastFrame = now;
+	/* frames on a steady 60 Hz grid, not 16 ms after the last one:
+	 * a game stepping at 60 Hz then gets one step per frame */
+	if (now - lastFrame < FRAME - 1)
+		return FRAME - (now - lastFrame);
+	lastFrame = now - lastFrame < 2 * FRAME ? lastFrame + FRAME : now;
 	const cbs = [...frameCallbacks.values()];
 	frameCallbacks.clear();
 	for (const fn of cbs) {
 		try {
-			fn(now);
+			fn(Math.min(lastFrame, now) - start);	/* performance.now() */
 		} catch (e) {
 			report(e);
 		}
