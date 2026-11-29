@@ -78,6 +78,7 @@ struct sctx {
 	double swept;		/* when wrappers were last put in their tree */
 	JSValue docw;		/* the page's document's wrapper, held */
 	double deadline;
+	double stopped;		/* the deadline already reported */
 	soie_node *written;	/* document.write: the last inserted node */
 	char **map_from, **map_to;	/* the import map */
 	int nmap;
@@ -210,7 +211,19 @@ static int interrupt(JSRuntime *rt, void *opaque)
 	/* a worker may compute as long as it likes, until terminated */
 	if (c->self)
 		return stopped(c->self);
-	return c->deadline && now_ms() > c->deadline;
+	if (!c->deadline || now_ms() <= c->deadline)
+		return 0;
+	/* said once: inside a promise job the stop is a silent rejection,
+	 * the page just stays half done (a loader spinning for ever) */
+	if (c->stopped != c->deadline) {
+		char line[96];
+
+		c->stopped = c->deadline;
+		snprintf(line, sizeof(line), "script stopped after %d s: the "
+			"page may be left half done", RUN_MS / 1000);
+		message(c, SOIE_MSG_ERROR, line);
+	}
+	return 1;
 }
 
 /*

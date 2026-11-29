@@ -35,6 +35,8 @@ each change are in [DECISIONS.md](DECISIONS.md).
 ### Fixed
 - Heavy pages are no longer broken by the script time limit, 30 s
   instead of 5: vxetable.cn's table stayed loading for ever.
+- A script stopped by the time limit is reported (`SOIE_DEBUG=1`,
+  once): inside a promise job the stop was silent.
 - `KeyboardEvent.code` is `Space` for the space bar (it was empty).
 - `ext/media.so` builds with FFmpeg 5 to 9: `AVFrame.duration`,
   `AVChannelLayout`, const demuxers and codecs (Dmitriy Geels).
