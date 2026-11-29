@@ -330,7 +330,7 @@ check-js: tools/soie-render ext/script.so
 		x="-x ext/script.so"; \
 		case $$f in */media-*) [ -f ext/media.so ] || continue; \
 			x="$$x -x ext/media.so -T 8000";; esac; \
-		$(PERTURB) SOIE_AUDIO=none tools/soie-render -S $$x -j $$f \
+		$(PERTURB) SOIE_AUDIO=none SOIE_STORAGE= tools/soie-render -S $$x -j $$f \
 			2>&1 >/dev/null | \
 			grep -v '^    at ' | cmp -s - $${f%.html}.out || \
 			{ echo "FAIL $$f"; fail=1; }; \

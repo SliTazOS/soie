@@ -22,6 +22,8 @@
 #include <ctype.h>
 #include <time.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/resource.h>
 #include <pthread.h>
 #include <quickjs.h>
@@ -2336,6 +2338,136 @@ static JSValue n_import_script(JSContext *js, JSValueConst this, int argc,
 	return JS_TRUE;
 }
 
+/*
+ * localStorage on disk: one JSON file per origin in $SOIE_STORAGE, else
+ * $XDG_DATA_HOME/soie/storage, else ~/.local/share/soie/storage.
+ * SOIE_STORAGE set to "" keeps it in memory. A file: page has its
+ * folder for origin, so that two local games do not share their saves.
+ * Private pages, opaque origins and names too long: memory only.
+ */
+static char *storage_path(const struct sctx *c)
+{
+	const char *env = getenv("SOIE_STORAGE"), *base, *u = c->url;
+	char key[1024], dir[1024], *path;
+	size_t n = 0, i;
+
+	if (c->host->flags & SOIE_REQ_PRIVATE || (env && !*env))
+		return NULL;
+	if (!strncasecmp(u, "file://", 7)) {
+		size_t end = strcspn(u, "?#");
+
+		while (end > 7 && u[end - 1] != '/')
+			end--;
+		if (end >= sizeof(key))
+			return NULL;
+		memcpy(key, u, end);
+		key[end] = 0;
+	} else {
+		url_origin(u, key, sizeof(key));
+		if (!strcmp(key, "null"))
+			return NULL;
+	}
+	if (env)
+		snprintf(dir, sizeof(dir), "%s", env);
+	else if ((base = getenv("XDG_DATA_HOME")) && *base)
+		snprintf(dir, sizeof(dir), "%s/soie/storage", base);
+	else if ((base = getenv("HOME")))
+		snprintf(dir, sizeof(dir), "%s/.local/share/soie/storage", base);
+	else
+		return NULL;
+	/* the key as a file name: letters, digits, '.' and '-' kept, the
+	 * other bytes as _XX */
+	path = malloc(strlen(dir) + 3 * strlen(key) + 8);
+	if (!path)
+		return NULL;
+	n = (size_t)sprintf(path, "%s/", dir);
+	for (i = 0; key[i]; i++) {
+		unsigned char ch = (unsigned char)key[i];
+
+		if (isalnum(ch) || ch == '.' || ch == '-')
+			path[n++] = (char)ch;
+		else
+			n += (size_t)sprintf(path + n, "_%02X", ch);
+	}
+	path[n] = 0;
+	if (n - strlen(dir) > 250) {
+		free(path);
+		return NULL;
+	}
+	return path;
+}
+
+/* mkdir -p of the folders above path, owner only */
+static void storage_dirs(char *path)
+{
+	char *p;
+
+	for (p = strchr(path + 1, '/'); p; p = strchr(p + 1, '/')) {
+		*p = 0;
+		mkdir(path, 0700);
+		*p = '/';
+	}
+}
+
+/* api.storage(): the page's saved localStorage, a JSON string, or null;
+ * api.storage(json): saves it, false when it cannot be kept */
+static JSValue n_storage(JSContext *js, JSValueConst this, int argc,
+	JSValueConst *argv)
+{
+	struct sctx *c = ctx_of(js);
+	char *path = storage_path(c), *tmp, *buf;
+	JSValue r = JS_NULL;
+	FILE *f;
+	long size;
+
+	(void)this;
+	if (!path)
+		return argc > 0 ? JS_FALSE : JS_NULL;
+	if (argc > 0) {
+		size_t len;
+		const char *s = JS_ToCStringLen(js, &len, argv[0]);
+		int fd, ok = 0;
+
+		if (!s) {
+			free(path);
+			return JS_EXCEPTION;
+		}
+		tmp = malloc(strlen(path) + 5);
+		if (tmp) {
+			storage_dirs(path);
+			sprintf(tmp, "%s.new", path);
+			fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+			f = fd < 0 ? NULL : fdopen(fd, "w");
+			if (!f && fd >= 0)
+				close(fd);
+			if (f) {
+				ok = fwrite(s, 1, len, f) == len;
+				if (fclose(f) || !ok || rename(tmp, path)) {
+					remove(tmp);
+					ok = 0;
+				}
+			}
+			free(tmp);
+		}
+		JS_FreeCString(js, s);
+		free(path);
+		return JS_NewBool(js, ok);
+	}
+	f = fopen(path, "r");
+	free(path);
+	if (!f)
+		return JS_NULL;
+	if (!fseek(f, 0, SEEK_END) && (size = ftell(f)) >= 0 &&
+	    size <= 16 << 20 && !fseek(f, 0, SEEK_SET) &&
+	    (buf = malloc((size_t)size + 1))) {
+		if (fread(buf, 1, (size_t)size, f) == (size_t)size)
+			r = JS_NewStringLen(js, buf, (size_t)size);
+		free(buf);
+	}
+	fclose(f);
+	return r;
+}
+
 /* document.cookie: never HttpOnly ones, a private page's jar */
 static int cookie_flags(const struct sctx *c)
 {
@@ -3341,6 +3473,7 @@ static const JSCFunctionListEntry natives[] = {
 	JS_CFUNC_DEF("requestAsync", 5, n_request_async),
 	JS_CFUNC_DEF("importScript", 1, n_import_script),
 	JS_CFUNC_DEF("cookie", 1, n_cookie),
+	JS_CFUNC_DEF("storage", 1, n_storage),
 	JS_CFUNC_DEF("navigate", 2, n_navigate),
 	JS_CFUNC_DEF("download", 4, n_download),
 	JS_CFUNC_DEF("showURL", 2, n_show_url),
@@ -3600,6 +3733,19 @@ static void stop(void *ctx)
 	struct wref *w;
 	size_t i;
 
+	/* the localStorage changes not saved yet */
+	{
+		JSValue f = JS_GetPropertyStr(c->js, c->api, "storageFlush");
+
+		if (JS_IsFunction(c->js, f)) {
+			JSValue v = JS_Call(c->js, f, JS_UNDEFINED, 0, NULL);
+
+			if (JS_IsException(v))
+				JS_FreeValue(c->js, JS_GetException(c->js));
+			JS_FreeValue(c->js, v);
+		}
+		JS_FreeValue(c->js, f);
+	}
 	/* its workers end first: they use the host */
 	stop_workers(c);
 	/* finalizers called from here on find no node, the collector no

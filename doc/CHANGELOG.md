@@ -37,6 +37,13 @@ each change are in [DECISIONS.md](DECISIONS.md).
   timers at most once a second and no animation frames, as browsers
   do: a busy page in a tab behind froze the one in front.
   `shell_visible()` in the shell.
+- `localStorage` is kept on disk: one JSON file per origin (a `file:`
+  page has its folder for origin) in `~/.local/share/soie/storage`,
+  `$SOIE_STORAGE` to put it elsewhere, empty for memory only; private
+  windows keep it in memory. Saved half a second after a change and
+  when the page goes (closing xsoie or wsoie included). 5 M
+  characters an origin, then QuotaExceededError. Its keys are own
+  properties (`Object.keys()`, `for...in`, `in`).
 
 ### Changed
 - `browser/xsoie` is built and installed only when its libraries are

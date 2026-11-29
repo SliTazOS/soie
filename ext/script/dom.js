@@ -5616,20 +5616,98 @@ class AbortController {
 	}
 }
 
-/* Storage, in memory for the page's life */
+/*
+ * Storage. localStorage is kept on disk by C (api.storage(): one file
+ * per origin, read at the first use), saved half a second after a
+ * change and when the page goes; sessionStorage lives with the page.
+ */
+const STORAGE_QUOTA = 5 << 20;	/* characters, keys and values */
+/* a Storage's state, found from the object and from its proxy */
+const stores = new WeakMap();
+const disks = [];
+function store(t) {
+	const st = stores.get(t);
+	if (!st.m) {
+		st.m = new Map();
+		let o = null;
+		if (st.disk)
+			try {
+				o = JSON.parse(api.storage());
+			} catch (e) {}
+		if (o && typeof o === 'object')
+			for (const k in o) {
+				const v = String(o[k]);
+				st.m.set(k, v);
+				st.size += k.length + v.length;
+			}
+	}
+	return st;
+}
+function storeFlush(st) {
+	timers.delete(st.timer);
+	st.timer = 0;
+	api.storage(JSON.stringify(Object.fromEntries(st.m)));
+}
+function storeChanged(st) {
+	if (st.disk && !st.timer)
+		st.timer = addTimer(storeFlush, 500, [st], false);
+}
+api.storageFlush = function () {
+	for (const st of disks)
+		if (st.timer)
+			storeFlush(st);
+};
 class Storage {
 	constructor() {
-		Object.defineProperty(this, '_m', { value: new Map() });
+		stores.set(this, { m: null, disk: false, size: 0, timer: 0 });
 	}
-	get length() { return this._m.size; }
-	key(i) { return [...this._m.keys()][i] ?? null; }
+	get length() { return store(this).m.size; }
+	key(i) { return [...store(this).m.keys()][i] ?? null; }
 	getItem(k) {
-		const v = this._m.get(String(k));
+		const v = store(this).m.get(String(k));
 		return v === undefined ? null : v;
 	}
-	setItem(k, v) { this._m.set(String(k), String(v)); }
-	removeItem(k) { this._m.delete(String(k)); }
-	clear() { this._m.clear(); }
+	setItem(k, v) {
+		const st = store(this);
+		k = String(k);
+		v = String(v);
+		const old = st.m.get(k);
+		const size = st.size - (old === undefined ? 0 :
+			k.length + old.length) + k.length + v.length;
+		if (size > STORAGE_QUOTA)
+			throw new DOMException('the storage is full',
+				'QuotaExceededError');
+		st.size = size;
+		if (old === v)
+			return;
+		st.m.set(k, v);
+		storeChanged(st);
+	}
+	removeItem(k) {
+		const st = store(this), v = st.m.get(k = String(k));
+		if (v === undefined)
+			return;
+		st.size -= k.length + v.length;
+		st.m.delete(k);
+		storeChanged(st);
+	}
+	clear() {
+		const st = store(this);
+		if (!st.m.size)
+			return;
+		st.m.clear();
+		st.size = 0;
+		storeChanged(st);
+	}
+}
+function newStorage(disk) {
+	const t = new Storage(), p = new Proxy(t, storageHandler);
+	const st = stores.get(t);
+	st.disk = disk;
+	stores.set(p, st);
+	if (disk)
+		disks.push(st);
+	return p;
 }
 const storageHandler = {
 	get(t, p, r) {
@@ -5644,6 +5722,18 @@ const storageHandler = {
 	deleteProperty(t, p) {
 		t.removeItem(p);
 		return true;
+	},
+	/* the keys as own properties: Object.keys(), for...in, in */
+	has(t, p) {
+		return p in t || typeof p === 'string' && t.getItem(p) !== null;
+	},
+	ownKeys(t) {
+		return [...store(t).m.keys()];
+	},
+	getOwnPropertyDescriptor(t, p) {
+		const v = typeof p === 'string' ? t.getItem(p) : null;
+		return v === null ? undefined : { value: v, writable: true,
+			enumerable: true, configurable: true };
 	},
 };
 
@@ -7126,8 +7216,8 @@ const globals = {
 	CSSGroupingRule: CSSRule, StyleSheet: CSSStyleSheet,
 	customElements, ElementInternals, CustomStateSet, NodeFilter,
 	cookieStore,
-	localStorage: new Proxy(new Storage(), storageHandler),
-	sessionStorage: new Proxy(new Storage(), storageHandler),
+	localStorage: newStorage(true),
+	sessionStorage: newStorage(false),
 	EventTarget, Event, CustomEvent, UIEvent, MouseEvent, PointerEvent,
 	WheelEvent, KeyboardEvent, FocusEvent, InputEvent, SubmitEvent,
 	ProgressEvent, AnimationEvent, TransitionEvent, ErrorEvent,

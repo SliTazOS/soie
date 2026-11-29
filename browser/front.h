@@ -27,6 +27,9 @@ int front_fd(void);
 void front_buffer(unsigned char *px, int w, int h, int stride, int bgra);
 /* The window is up: load the page asked for. */
 void front_load(void);
+/* The window is closed: the page goes, its scripts save what they
+ * keep (localStorage). */
+void front_close(void);
 /* The window got the focus: follow the desktop if it went dark or
  * light since (shell_system_dark()). */
 void front_focus(void);

@@ -1713,6 +1713,19 @@ started. In the order they stood in the way:
   spent 6 to 18 s in one task here and spun its loader for ever
   (bug 1086); browsers never stop a script, they ask the user. The
   cost: a page that loops for ever freezes the window 30 s, not 5.
+- localStorage on disk (2026-11-29): games kept no score and sites
+  forgot their settings at each start. One JSON file per origin,
+  written by C (api.storage(), mode 0600, `.new` then rename) next to
+  cookies.txt in `storage/`, read at the first use only; a `file:`
+  page has its folder for origin (Firefox keys them apart too), so
+  two local games do not share their saves. Written half a second
+  after a change, not at each setItem: a game that saves every frame
+  writes twice a second. The pages left: dom.js's api.storageFlush()
+  from stop(), and xsoie and wsoie free their view on Ctrl+Q, Ctrl+W
+  and the window's close (front_close()). Two views of one origin each
+  write all they hold: the last saved wins, no storage event between
+  them. Private windows, opaque origins and file names over 250
+  bytes: memory only. 5 M characters an origin as browsers.
 - The engine skipped floats and positioned boxes inside inline boxes
   when painting, hit testing and finding text: YouTube's consent dialog
   (position: fixed in an inline element) was never drawn, its backdrop
@@ -2450,12 +2463,12 @@ on the same frozen DOM.
   fail cleanly: no shadow DOM, iframes are empty, canvas has no
   context, MutationObserver never fires, IntersectionObserver reports
   every target visible once (what lazy loaders wait for), no service
-  or shared workers, localStorage lasts as long as the page, crypto
+  or shared workers, localStorage is kept on disk (see below), crypto
   has getRandomValues and randomUUID (from /dev/urandom), and of
   subtle only digest() (SHA-1, SHA-256, SHA-384, SHA-512, ext/script/
   digest.c); its other methods reject with NotSupportedError.
   ES modules with import maps (imports, not scopes).
-- Limits: 5 s of running per entry (then an exception), a quarter of
+- Limits: 30 s of running per entry (then an exception), a quarter of
   the RAM of JavaScript heap per page, 256 MB to 1 GB (see QuickJS
   2026-06-04). Errors go to the host (`SOIE_DEBUG=1`
   prints them in the browser).

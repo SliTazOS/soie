@@ -828,8 +828,10 @@ void front_key(const char *k, const char *text, int mods)
 	int shift = mods & SOIE_MOD_SHIFT;
 	const char *txt = ctrl || alt ? "" : text;	/* shortcuts type nothing */
 
-	if (ctrl && (is(k, 'q') || is(k, 'w')))
+	if (ctrl && (is(k, 'q') || is(k, 'w'))) {
+		front_close();
 		exit(0);
+	}
 	if ((ctrl && is(k, 'l')) || !strcmp(k, "F6")) {
 		focus_url(1);
 		return;
@@ -1253,6 +1255,12 @@ void front_focus(void)
 void front_unfocus(void)
 {
 	shell_focus_out(sh);
+}
+
+void front_close(void)
+{
+	shell_free(sh);
+	sh = NULL;
 }
 
 void front_load(void)

@@ -881,6 +881,7 @@ static void tl_close(void *data, struct xdg_toplevel *t)
 {
 	(void)data;
 	(void)t;
+	front_close();
 	exit(0);
 }
 

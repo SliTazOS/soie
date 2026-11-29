@@ -700,8 +700,10 @@ int main(int argc, char **argv)
 			sel_text[i] = NULL;
 			break;
 		case ClientMessage:
-			if ((Atom)ev.xclient.data.l[0] == wm_delete)
+			if ((Atom)ev.xclient.data.l[0] == wm_delete) {
+				front_close();
 				return 0;
+			}
 			break;
 		}
 		/* input paints once the queue is empty: a machine that paints

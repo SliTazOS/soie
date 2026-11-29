@@ -68,7 +68,8 @@ Ctrl+plus, Ctrl+minus, Ctrl+0 zoom. Files that are not pages (archives,
 ISO images) are downloaded to `~/Downloads` (or `$XDG_DOWNLOAD_DIR`).
 It loads the extensions of `$SOIE_EXT_DIR`, else those of the source
 tree when run from it, else the installed ones.
-Cookies live in `~/.local/share/soie/cookies.txt`; a hosts-style
+Cookies live in `~/.local/share/soie/cookies.txt`, localStorage in
+`~/.local/share/soie/storage/`; a hosts-style
 block list in `~/.config/soie/block.txt` turns content blocking on.
 The ⚙ button (or `about:settings`) sets the start page, the search
 engine, JavaScript, colours, zoom, cookies, blocking and the downloads
