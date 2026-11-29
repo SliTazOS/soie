@@ -1693,6 +1693,19 @@ started. In the order they stood in the way:
   outerHTML insertions now call connectedCallback.
 - The script time limit (5 s) counted the time spent waiting for the
   network in a request: it no longer does.
+- Freezes are logged without SOIE_DEBUG: a task of a second or more
+  is a line of busy.log (debug_busy(), next to the crash reports),
+  64 KB then busy.log.old. The address loses its query and fragment,
+  where tokens are; the log stays on the machine, the user attaches it.
+- A view out of sight (SoieView unmapped: a tab behind another) is a
+  hidden page (shell_visible()). Its scripts learn it by a
+  visibilitychange from the host whose key is "hidden" or "visible"
+  (no new hook: the event struct carries it), dom.js then runs its
+  timers at most once a second and no animation frames (api.frame
+  answers -1 until it shows), as Firefox and Chrome do for background
+  tabs. Toile's tabs share one thread: a page behind took the time of
+  the one in front. A page that loads hidden is told when its scripts
+  start. Media keep playing.
 - The limit is 30 s (2026-11-29, it was 5 s). An interrupted script
   leaves its page broken: inside a promise job the error is a silent
   rejection, and every job left in the queue is interrupted at once,

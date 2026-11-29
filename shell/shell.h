@@ -189,6 +189,9 @@ void shell_release(shell *s, int x, int y, int mods);
 int shell_key(shell *s, const char *key, const char *text, int mods);
 /* A key let go (keyup for the page); 1 when a script cancelled it */
 int shell_key_up(shell *s, const char *key, int mods);
+/* The view shown or not (a tab behind another): a page out of sight
+ * runs its timers once a second, no animation frames */
+void shell_visible(shell *s, int visible);
 /* The cursor for x,y; the link under it in link, or "". The page gets
  * pointermove and mousemove when x,y moved (with a button held, it
  * gets them from shell_select_to()). */

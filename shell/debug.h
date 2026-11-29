@@ -28,6 +28,9 @@ void debug_page(const char *url);
 /* ~/.cache/soie (or $XDG_CACHE_HOME/soie), made if needed; NULL when
  * it cannot be. */
 const char *debug_dir(void);
+/* A task of secs that kept the window from answering (what it was,
+ * on which page): a second or more goes to busy.log, debug or not */
+void debug_busy(double secs, const char *what, const char *url);
 /* The trail, oldest first, into fd */
 void debug_trail(int fd);
 

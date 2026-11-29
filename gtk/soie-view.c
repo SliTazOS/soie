@@ -844,6 +844,29 @@ static gboolean key_press(GtkWidget *w, GdkEventKey *e)
 		SOIE_MOD_ALT | SOIE_MOD_META)) ? "" : k, mods) != 0;
 }
 
+/* A tab behind another is unmapped: its page out of sight, timers
+ * once a second, no animation frames, until it shows again */
+static void map(GtkWidget *w)
+{
+	SoieView *v = SOIE_VIEW(w);
+
+	GTK_WIDGET_CLASS(soie_view_parent_class)->map(w);
+	if (v->sh) {
+		shell_visible(v->sh, 1);
+		tick_soon(v);
+	}
+}
+
+static void unmap(GtkWidget *w)
+{
+	SoieView *v = SOIE_VIEW(w);
+
+	/* dispose may have freed the shell */
+	if (v->sh)
+		shell_visible(v->sh, 0);
+	GTK_WIDGET_CLASS(soie_view_parent_class)->unmap(w);
+}
+
 static gboolean key_release(GtkWidget *w, GdkEventKey *e)
 {
 	SoieView *v = SOIE_VIEW(w);
@@ -1421,6 +1444,8 @@ static void soie_view_class_init(SoieViewClass *c)
 	oc->finalize = finalize;
 	wc->realize = realize;
 	wc->unrealize = unrealize;
+	wc->map = map;
+	wc->unmap = unmap;
 	wc->size_allocate = size_allocate;
 	wc->get_preferred_width = get_preferred_width;
 	wc->get_preferred_height = get_preferred_height;

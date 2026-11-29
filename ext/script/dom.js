@@ -651,7 +651,14 @@ api.dispatch = function (target, type, init) {
 	if (api.names)
 		api.names();
 	animationCheck();
-	const t = target || g;
+	let t = target || g;
+	if (type === 'visibilitychange' && !target) {
+		pageHidden = init.key === 'hidden';
+		hiddenTick = 0;
+		if (!document)
+			return false;
+		t = document;
+	}
 	const opts = { bubbles: !NO_BUBBLE.test(type) || (type === 'scroll' &&
 		t === document), cancelable: !NOT_CANCELABLE.test(type),
 		composed: COMPOSED.test(type),
@@ -773,6 +780,10 @@ api.later = function (el) {
 };
 
 /* Timers */
+/* A page out of sight (a tab behind another): its timers at most once
+ * a second, no animation frames, as browsers do; the host tells it by
+ * a visibilitychange whose key is "hidden" or "visible" */
+let pageHidden = false, hiddenTick = 0;
 const start = api.now();
 const timers = new Map();
 let timerId = 0;
@@ -831,6 +842,11 @@ function animationCheck() {
 
 api.tick = function () {
 	const now = api.now();
+	if (pageHidden) {
+		if (now - hiddenTick < 1000)
+			return;
+		hiddenTick = now;
+	}
 	const due = [];
 	for (const [id, t] of timers)
 		if (t.due <= now)
@@ -865,6 +881,8 @@ api.nextTimer = function () {
 		if (next < 0 || d < next)
 			next = d;
 	}
+	if (pageHidden && next >= 0)
+		next = Math.max(next, 1000 - (later - hiddenTick));
 	return next;
 };
 
@@ -4181,8 +4199,8 @@ class Document extends Node {
 			this.body;
 	}
 	get currentScript() { return api.currentScript(); }
-	get hidden() { return false; }
-	get visibilityState() { return 'visible'; }
+	get hidden() { return pageHidden; }
+	get visibilityState() { return pageHidden ? 'hidden' : 'visible'; }
 	get fullscreenElement() { return null; }
 	get scrollingElement() { return this.documentElement; }
 	get forms() {
@@ -6087,6 +6105,8 @@ function frameWanted() {
 
 api.frame = function () {
 	const now = api.now();
+	if (pageHidden)
+		return -1;	/* asked again when it shows */
 	if (!frameWanted())
 		return frameCallbacks.size || intersectionObservers.size ||
 			resizeObservers.size || resting.size ? 100 : -1;

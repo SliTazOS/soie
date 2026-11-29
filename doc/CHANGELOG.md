@@ -28,6 +28,16 @@ each change are in [DECISIONS.md](DECISIONS.md).
   pointerdown comes before mousedown. A page that cancels the
   mousedown gets no text selection. `shell_release()` in the shell.
 
+- `~/.cache/soie/busy.log`: every task of a second or more that kept
+  the window from answering (the page's scripts, timers, the scripts'
+  changes, a click, a key), with the page's address without its query,
+  debug or not: "it freezes" in a bug report says where and how long.
+- A page out of sight (a tab behind another in SoieView) is hidden:
+  `document.hidden`, `visibilityState` and `visibilitychange`, its
+  timers at most once a second and no animation frames, as browsers
+  do: a busy page in a tab behind froze the one in front.
+  `shell_visible()` in the shell.
+
 ### Changed
 - `browser/xsoie` is built and installed only when its libraries are
   there, like wsoie; `make XSOIE=` leaves it out (Dmitriy Geels).

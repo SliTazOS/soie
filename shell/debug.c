@@ -106,6 +106,39 @@ const char *debug_dir(void)
 	return dir;
 }
 
+/*
+ * Freezes, for bug reports: a line per task of a second or more in
+ * busy.log, beside the crash reports, without SOIE_DEBUG too (users
+ * say "it freezes", this says where and how long). The address without
+ * its query and fragment, where tokens live. Past 64 KB it starts
+ * again, the old one kept as busy.log.old.
+ */
+void debug_busy(double secs, const char *what, const char *url)
+{
+	char path[600], old[610], date[32];
+	const char *dir = secs >= 1 ? debug_dir() : NULL;
+	struct stat st;
+	time_t now;
+	FILE *f;
+	size_t n;
+
+	if (!dir)
+		return;
+	snprintf(path, sizeof(path), "%s/busy.log", dir);
+	if (!stat(path, &st) && st.st_size > 65536) {
+		snprintf(old, sizeof(old), "%s.old", path);
+		rename(path, old);
+	}
+	if (!(f = fopen(path, "a")))
+		return;
+	now = time(NULL);
+	strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", localtime(&now));
+	url = url ? url : "";
+	n = strcspn(url, "?#");
+	fprintf(f, "%s %5.1f s %s: %.*s\n", date, secs, what, (int)n, url);
+	fclose(f);
+}
+
 static void put(int fd, const char *s)
 {
 	if (fd >= 0 && write(fd, s, strlen(s)) < 0)

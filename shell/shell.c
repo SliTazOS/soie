@@ -168,6 +168,7 @@ struct shell {
 	char *pending_nav;	/* a script's navigation, done after it */
 	char *pending_open;	/* a script's new window, after it too */
 	int in_input;		/* in the user's click or key */
+	int hidden;		/* out of sight: shell_visible() */
 	soie_node *pressed;	/* the page's document while a button is
 				 * down on it: mouseup comes at the release */
 	int press_md;		/* its mousedown was cancelled: no selection */
@@ -1397,7 +1398,13 @@ static void start_scripts(struct shell *s)
 	debug(1, "scripts start");
 	if (!soie_script_start(s->page.doc, s->page.url, &s->host))
 		after_scripts(s);
+	/* a page loaded in a tab behind: it knows at once */
+	if (s->hidden) {
+		fire(s, NULL, "visibilitychange", 0, 0, "hidden", 0);
+		after_scripts(s);
+	}
 	debug(1, "scripts ran %.2f s", now_s() - t);
+	debug_busy(now_s() - t, "the page's scripts", s->page.url);
 }
 
 static void dl_adopt(struct shell *s, struct download *d, const char *url,
@@ -3768,6 +3775,7 @@ void shell_click(struct shell *s, int x, int y, int mods)
 {
 	struct frame *f;
 	int kx, ky;
+	double t = now_s();
 
 	debug(2, "click %d,%d (scroll %d)", x, y, s->page.scroll);
 	s->in_input++;
@@ -3791,6 +3799,7 @@ void shell_click(struct shell *s, int x, int y, int mods)
 	pop_wanted(s);
 	s->in_input--;
 	clamp_scroll(s);
+	debug_busy(now_s() - t, "a click", s->page.url);
 }
 
 /* Text fields: moves over their value v (len bytes) */
@@ -4073,6 +4082,7 @@ static int key_in(struct shell *s, const char *key, const char *text, int mods)
 
 int shell_key(struct shell *s, const char *key, const char *text, int mods)
 {
+	double t = now_s();
 	int r;
 
 	/* an iframe has the keys: what its page does not take is this
@@ -4086,6 +4096,7 @@ int shell_key(struct shell *s, const char *key, const char *text, int mods)
 	r = key_in(s, key, text, mods);
 	pop_wanted(s);
 	s->in_input--;
+	debug_busy(now_s() - t, "a key", s->page.url);
 	return r;
 }
 
@@ -4133,6 +4144,19 @@ void shell_release(struct shell *s, int x, int y, int mods)
 	fire(s, n, "pointerup", (float)x, (float)y, NULL, mods);
 	fire(s, n, "mouseup", (float)x, (float)y, NULL, mods);
 	after_scripts(s);
+}
+
+void shell_visible(struct shell *s, int visible)
+{
+	if (s->hidden == !visible)
+		return;
+	s->hidden = !visible;
+	debug(2, "page %s: %s", visible ? "shown" : "hidden", s->page.url);
+	if (s->page.doc && s->page.loading == L_NONE) {
+		fire(s, NULL, "visibilitychange", 0, 0, visible ? "visible" :
+			"hidden", 0);
+		after_scripts(s);
+	}
 }
 
 /* A key let go: keyup to the focus, or the body */
@@ -4589,8 +4613,11 @@ int shell_tick(struct shell *s, int *repaint)
 	int l = s->page.loading, n = res_pending(s, -1);
 
 	/* what keeps the window from answering */
-	if ((t1 = now_s()) - t0 > 0.1)
+	if ((t1 = now_s()) - t0 > 0.1) {
 		debug(1, "busy %.2f s: timers and answers of scripts", t1 - t0);
+		debug_busy(t1 - t0, "timers and answers of scripts",
+			s->page.url);
+	}
 	*repaint = r;
 	if (mt >= 0 && (t < 0 || mt < t))
 		t = mt;
@@ -4626,9 +4653,12 @@ int shell_tick(struct shell *s, int *repaint)
 		layout_done(s);
 		*repaint = 1;
 	}
-	if (now_s() - t1 > 0.1)
+	if (now_s() - t1 > 0.1) {
 		debug(1, "busy %.2f s: the scripts' changes (restyle, layout)",
 			now_s() - t1);
+		debug_busy(now_s() - t1, "the scripts' changes (restyle, "
+			"layout)", s->page.url);
+	}
 	if (s->pending_nav)
 		t = 0;
 	/* the scripts' changes may close the list; the pointer or the
