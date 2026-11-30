@@ -7,6 +7,8 @@ each change are in [DECISIONS.md](DECISIONS.md).
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-11-30
+
 ### Added
 - Iframes show their pages: each is loaded when it first shows, in a
   page view of its own without scripts, and painted in its box in the
@@ -633,6 +635,7 @@ each change are in [DECISIONS.md](DECISIONS.md).
 - Browsers: xsoie (X11), wsoie (Wayland), SoieView (GTK 3 widget).
 - soie-render, a headless renderer for tests and screenshots.
 
+[0.1.11]: https://hg.slitaz.org/soie/rev/0.1.11
 [0.1.10]: https://hg.slitaz.org/soie/rev/0.1.10
 [0.1.9]: https://hg.slitaz.org/soie/rev/0.1.9
 [0.1.8]: https://hg.slitaz.org/soie/rev/0.1.8

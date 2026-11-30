@@ -3680,10 +3680,20 @@ compiled alone.
   (Submit, Reset, Browse, Details): they are measured in boxes.c and
   painted in forms.c, a longer text moves the layout of real pages,
   and the tests (no locale) would not see it.
+- 0.1.11 (2026-11-30): iframes shown (without scripts), elements that
+  scroll, localStorage kept on disk, keyup and pointer moves and
+  drags sent to pages, steady animation frames, and fixes (stacking
+  of flex and grid items with a z-index, SoieView's dark mode
+  following the theme switched live, the script time limit of
+  Filature bug 1086). Same soname and extension ABI 0.3; public
+  functions added (soie/layout.h): soie_document_frames(),
+  soie_element_scroll(), soie_element_scroll_info(),
+  soie_layout_scrolls(), soie_scroll_wheel(). WPT grid subset 51 ->
+  53 %, flexbox 66 % unchanged; soie and xsoie packages 825 KB.
 - The site's figures are rounded so that they stay true across
   releases: "under 50,000 lines of code" (tools/loc.sh: 45,503 in
   0.1.2, 47,548 in 0.1.3, 51,661 in 0.1.4, 53,444 in 0.1.5, 54,517
-  in 0.1.6, 54,709 in 0.1.7, 55,353 in 0.1.8, 56,887 in 0.1.9, 57,021 in 0.1.10: "under 50,000" became
+  in 0.1.6, 54,709 in 0.1.7, 55,353 in 0.1.8, 56,887 in 0.1.9, 57,021 in 0.1.10, 58,700 in 0.1.11: "under 50,000" became
   "under 55,000", then "under 60,000";
   "about 45,000" was out of date one release later). At each release, check them all the
   same: tools/loc.sh, the WPT percentages (tests/wpt/run.sh; the site
