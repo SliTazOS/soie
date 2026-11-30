@@ -1318,27 +1318,33 @@ static void set_property(GObject *o, guint id, const GValue *val,
 	}
 }
 
-/* The pages take the desktop's colours: dark when GTK's theme is (its
- * name says so, or its dark variant is asked for), $GTK_THEME first. */
+/* The pages take the desktop's colours: dark when the theme GTK really
+ * draws with puts light text on its windows. Asking the style itself
+ * follows any theme, $GTK_THEME and its :dark variant included, and a
+ * theme switched live, where the prefer-dark flag only comes from
+ * settings.ini at start-up and may contradict the new theme's name. */
 static gboolean theme_watch;
 
 static int gtk_dark(void)
 {
-	GtkSettings *st = gtk_settings_get_default();
-	const char *env = g_getenv("GTK_THEME");
-	gboolean prefer = FALSE;
-	char *name = NULL, *low;
-	int dark;
+	GdkScreen *scr = gdk_screen_get_default();
+	GtkWidgetPath *path;
+	GtkStyleContext *sc;
+	GdkRGBA fg;
 
-	if (!st || (env && *env))
+	if (!scr)
 		return shell_system_dark();
-	g_object_get(st, "gtk-application-prefer-dark-theme", &prefer,
-		"gtk-theme-name", &name, NULL);
-	low = name ? g_ascii_strdown(name, -1) : NULL;
-	dark = prefer || (low && strstr(low, "dark"));
-	g_free(low);
-	g_free(name);
-	return dark;
+	path = gtk_widget_path_new();
+	gtk_widget_path_append_type(path, GTK_TYPE_WINDOW);
+	gtk_widget_path_iter_set_object_name(path, -1, "window");
+	gtk_widget_path_iter_add_class(path, -1, GTK_STYLE_CLASS_BACKGROUND);
+	sc = gtk_style_context_new();
+	gtk_style_context_set_screen(sc, scr);
+	gtk_style_context_set_path(sc, path);
+	gtk_style_context_get_color(sc, GTK_STATE_FLAG_NORMAL, &fg);
+	g_object_unref(sc);
+	gtk_widget_path_unref(path);
+	return 0.2126 * fg.red + 0.7152 * fg.green + 0.0722 * fg.blue > 0.5;
 }
 
 static void theme_changed(GObject *o, GParamSpec *p, gpointer data)
