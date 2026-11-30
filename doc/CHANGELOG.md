@@ -62,6 +62,11 @@ each change are in [DECISIONS.md](DECISIONS.md).
   there, like wsoie; `make XSOIE=` leaves it out (Dmitriy Geels).
 
 ### Fixed
+- With SoieView, pages follow the desktop theme switched live
+  (SliTaz-Dark to SliTaz-Light stayed dark): the dark mode now comes
+  from the theme's real text colour, not its name nor the prefer-dark
+  flag GTK reads only at start-up. Any theme, `GTK_THEME=Adwaita:dark`
+  included.
 - `requestAnimationFrame` gives its callbacks `performance.now()` time
   (it gave the engine's own clock), and frames come on a steady 60 Hz
   grid instead of 16 ms after the last one: a game stepping at 60 Hz
