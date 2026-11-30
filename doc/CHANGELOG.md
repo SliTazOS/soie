@@ -62,6 +62,11 @@ each change are in [DECISIONS.md](DECISIONS.md).
   there, like wsoie; `make XSOIE=` leaves it out (Dmitriy Geels).
 
 ### Fixed
+- A flex or grid item with a z-index is a stacking context even when
+  static: what it holds at a negative z-index is painted over its
+  container's background (Google's consent dialog on rdr-it.com had
+  its Consent buttons painted under the white dialog, clickable but
+  unseen).
 - With SoieView, pages follow the desktop theme switched live
   (SliTaz-Dark to SliTaz-Light stayed dark): the dark mode now comes
   from the theme's real text colour, not its name nor the prefer-dark

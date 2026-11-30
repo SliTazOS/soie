@@ -1443,9 +1443,18 @@ static int inside(float x, float y, float bx, float by, float bw, float bh)
  * layer of its own, over the flow, by z-index then tree order; within
  * a layer, floats over blocks, the text and atomics of the lines.
  */
+/* A layer: positioned, or a flex or grid item with a z-index, which
+ * stacks as if it were (css-flexbox 4.3, css-grid 9.2) */
 int positioned(const struct box *b)
 {
-	return b->style && !kw(b->style, P_POSITION, "static");
+	const struct style *st = b->style;
+
+	if (!st)
+		return 0;
+	if (!kw(st, P_POSITION, "static"))
+		return 1;
+	return !st->v[P_Z_INDEX].kw && b->type != B_TEXT && b->parent &&
+		is_flexgrid(b->parent);
 }
 
 /* visibility: hidden and pointer-events: none are not hit, their
