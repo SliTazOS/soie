@@ -156,7 +156,6 @@ static int decode_jpeg(const unsigned char *d, size_t len, struct image *im,
 			im->h <= 16384 && j.output_components == 3 &&
 			j.jpeg_color_space != JCS_CMYK &&
 			j.jpeg_color_space != JCS_YCCK;
-		im->opaque = size_only;
 		jpeg_destroy_decompress(&j);
 		return size_only;
 	}
@@ -165,7 +164,6 @@ static int decode_jpeg(const unsigned char *d, size_t len, struct image *im,
 	im->h = (int)j.output_height;
 	if (im->w > 16384 || im->h > 16384 || j.output_components != 3)
 		longjmp(e.jmp, 1);
-	im->opaque = 1;
 	im->rgba = xmalloc((size_t)im->w * (size_t)im->h * 4);
 	row = xmalloc((size_t)im->w * 3);
 	while (j.output_scanline < j.output_height) {
@@ -567,14 +565,14 @@ static int image_fresh(soie_node *doc, const char *url)
 /* One of the images of a background-image or mask-image value */
 static int layers_fresh(soie_node *doc, const char *img)
 {
-	const struct cvlist *li;
+	struct cvlist li;
 	int i, r = 0;
 
 	if (!img || !strcmp(img, "none"))
 		return 0;
-	li = css_cached_values(img);
-	for (i = 0; i < li->n && !r; i++) {
-		const struct cv *v = &li->v[i];
+	css_component_values(img, strlen(img), &li);
+	for (i = 0; i < li.n && !r; i++) {
+		const struct cv *v = &li.v[i];
 
 		if (v->type == CT_URL)
 			r = image_fresh(doc, v->str);
@@ -582,6 +580,7 @@ static int layers_fresh(soie_node *doc, const char *img)
 			 v->kids.v[0].type == CT_STRING)
 			r = image_fresh(doc, v->kids.v[0].str);
 	}
+	cvlist_free(&li);
 	return r;
 }
 
@@ -742,12 +741,8 @@ void draw_image(struct canvas *c, const struct image *im, float x, float y,
 	float w, float h, const unsigned char *current,
 	const struct style *st)
 {
-	struct xcol {
-		size_t x0, x1;
-		int wx;
-	} xbuf[1024], *xs;
 	const unsigned char *px;
-	int i0, j0, i1, j1, i, j, nw, direct, rb;
+	int i0, j0, i1, j1, i, j;
 
 	if (w <= 0 || h <= 0 || c->cover)
 		return;
@@ -778,73 +773,45 @@ void draw_image(struct canvas *c, const struct image *im, float x, float y,
 			i1, j1);
 		return;
 	}
-	nw = i1 - i0;
-	xs = (size_t)nw <= sizeof(xbuf) / sizeof(*xbuf) ? xbuf :
-		xmalloc((size_t)nw * sizeof(*xs));
-	for (i = i0; i < i1; i++) {
-		float sx = ((float)i + c->ox + 0.5f - x) * (float)im->w /
-			w - 0.5f;
-		int x0 = ifloor(sx), x1 = x0 + 1;
-		float fx = sx - (float)x0;
-
-		x0 = x0 < 0 ? 0 : x0 >= im->w ? im->w - 1 : x0;
-		x1 = x1 < 0 ? 0 : x1 >= im->w ? im->w - 1 : x1;
-		if (fx < 0)
-			fx = 0;
-		xs[i - i0].x0 = (size_t)x0 * 4;
-		xs[i - i0].x1 = (size_t)x1 * 4;
-		xs[i - i0].wx = (int)(fx * 256 + 0.5f);
-	}
-	direct = !c->mask && c->alpha == 1;
-	rb = !im->bgr != !c->bgr ? 2 : 0;
 	for (j = j0; j < j1; j++) {
 		float sy = ((float)j + c->oy + 0.5f - y) * (float)im->h / h - 0.5f;
-		int y0 = ifloor(sy), y1 = y0 + 1, wy, wy1;
+		int y0 = ifloor(sy), y1 = y0 + 1;
 		float fy = sy - (float)y0;
-		const unsigned char *r0, *r1;
-		unsigned char *dst = c->px + (size_t)j * (size_t)c->stride +
-			(size_t)i0 * 4;
 
 		/* the edges' neighbours: a shrunk image's first row maps
 		 * rows before its own, which do not exist */
 		y0 = y0 < 0 ? 0 : y0 >= im->h ? im->h - 1 : y0;
 		y1 = y1 < 0 ? 0 : y1 >= im->h ? im->h - 1 : y1;
-		if (fy < 0)
-			fy = 0;
-		wy = (int)(fy * 256 + 0.5f);
-		wy1 = 256 - wy;
-		r0 = px + (size_t)y0 * (size_t)im->w * 4;
-		r1 = px + (size_t)y1 * (size_t)im->w * 4;
-		for (i = 0; i < nw; i++, dst += 4) {
-			const struct xcol *s = &xs[i];
-			int wx = s->wx, wx1 = 256 - wx;
-			int w00 = wx1 * wy1, w10 = wx * wy1;
-			int w01 = wx1 * wy, w11 = wx * wy, k;
-			const unsigned char *a = r0 + s->x0, *b = r0 + s->x1;
-			const unsigned char *cc = r1 + s->x0, *d = r1 + s->x1;
+		for (i = i0; i < i1; i++) {
+			float sx = ((float)i + c->ox + 0.5f - x) * (float)im->w /
+				w - 0.5f;
+			int x0 = ifloor(sx), x1 = x0 + 1, k;
+			float fx = sx - (float)x0;
 			unsigned char o[4];
+			const unsigned char *a, *b, *cc, *d;
 
+			x0 = x0 < 0 ? 0 : x0 >= im->w ? im->w - 1 : x0;
+			x1 = x1 < 0 ? 0 : x1 >= im->w ? im->w - 1 : x1;
+			if (fx < 0)
+				fx = 0;
+			if (fy < 0)
+				fy = 0;
+			a = px + ((size_t)y0 * (size_t)im->w + (size_t)x0) * 4;
+			b = px + ((size_t)y0 * (size_t)im->w + (size_t)x1) * 4;
+			cc = px + ((size_t)y1 * (size_t)im->w + (size_t)x0) * 4;
+			d = px + ((size_t)y1 * (size_t)im->w + (size_t)x1) * 4;
 			for (k = 0; k < 4; k++)
-				o[k] = (unsigned char)((a[k] * w00 +
-					b[k] * w10 + cc[k] * w01 +
-					d[k] * w11 + 32768) >> 16);
-			if (direct && o[3] == 255) {
-				dst[0] = o[rb];
-				dst[1] = o[1];
-				dst[2] = o[2 - rb];
-				dst[3] = 255;
-				continue;
-			}
+				o[k] = (unsigned char)((a[k] * (1 - fx) +
+					b[k] * fx) * (1 - fy) + (cc[k] *
+					(1 - fx) + d[k] * fx) * fy + 0.5f);
 			if (im->bgr) {
 				k = o[0];
 				o[0] = o[2];
 				o[2] = (unsigned char)k;
 			}
-			blend_px(c, i0 + i, j, o, 1);
+			blend_px(c, i, j, o, 1);
 		}
 	}
-	if (xs != xbuf)
-		free(xs);
 }
 
 /* object-fit (CSS Images 3): where content of natural size iw x ih
@@ -2064,24 +2031,32 @@ static void paint_layers(struct canvas *c, const struct box *b, int img_p,
 	int pos_p = mask ? P_MASK_POSITION : P_BACKGROUND_POSITION;
 	int size_p = mask ? P_MASK_SIZE : P_BACKGROUND_SIZE;
 	int rep_p = mask ? P_MASK_REPEAT : P_BACKGROUND_REPEAT;
-	const struct cvlist *li, *lp, *ls, *lr, *lo = NULL, *lc = NULL;
+	struct cvlist li, lp, ls, lr, lo, lc;
 	unsigned char cur[4];
 	int layer, nlayers = 1, i;
 	int cx0 = c->cx0, cy0 = c->cy0, cx1 = c->cx1, cy1 = c->cy1;
 
-	if (!img || (img[0] == 'n' && !strcmp(img, "none")) || c->cover)
+	if (!img || !strcmp(img, "none") || c->cover)
 		return;
-	li = css_cached_values(img);
-	lp = css_cached_values(st->v[pos_p].u.str);
-	ls = css_cached_values(st->v[size_p].u.str);
-	lr = css_cached_values(st->v[rep_p].u.str);
+	css_component_values(img, strlen(img), &li);
+	css_component_values(st->v[pos_p].u.str, strlen(st->v[pos_p].u.str),
+		&lp);
+	css_component_values(st->v[size_p].u.str, strlen(st->v[size_p].u.str),
+		&ls);
+	css_component_values(st->v[rep_p].u.str, strlen(st->v[rep_p].u.str),
+		&lr);
+	memset(&lo, 0, sizeof(lo));
+	memset(&lc, 0, sizeof(lc));
 	if (!mask) {
-		lo = css_cached_values(st->v[P_BACKGROUND_ORIGIN].u.str);
-		lc = css_cached_values(st->v[P_BACKGROUND_CLIP].u.str);
+		const char *o = st->v[P_BACKGROUND_ORIGIN].u.str;
+		const char *k = st->v[P_BACKGROUND_CLIP].u.str;
+
+		css_component_values(o, strlen(o), &lo);
+		css_component_values(k, strlen(k), &lc);
 	}
 	color_to_rgba(st->v[P_COLOR].u.color, cur);
-	for (i = 0; i < li->n; i++)
-		if (li->v[i].type == CT_COMMA)
+	for (i = 0; i < li.n; i++)
+		if (li.v[i].type == CT_COMMA)
 			nlayers++;
 	/* the first layer is on top: paint from the last */
 	for (layer = nlayers - 1; layer >= 0; layer--) {
@@ -2095,7 +2070,7 @@ static void paint_layers(struct canvas *c, const struct box *b, int img_p,
 		double fx, fy, kx0, ky0;
 		int mx = 'r', my = 'r', nx, ny, ix, iy, grad = 0, sized = 0;
 
-		if (!nth_layer(li, layer, &ci) || !(v = cur_peek(&ci)))
+		if (!nth_layer(&li, layer, &ci) || !(v = cur_peek(&ci)))
 			continue;
 		if (v->type == CT_FUNCTION && strstr(v->str, "gradient"))
 			grad = 1;
@@ -2107,9 +2082,9 @@ static void paint_layers(struct canvas *c, const struct box *b, int img_p,
 		if (!grad && (!im || !im->w || !im->h))
 			continue;
 		if (!mask) {
-			a = layer_value(lo, layer, &co) ? cur_peek(&co) : NULL;
+			a = layer_value(&lo, layer, &co) ? cur_peek(&co) : NULL;
 			box_of(b, a, 1, &ax, &ay, &aw, &ah);
-			if (layer_value(lc, layer, &co) && (a = cur_peek(&co)))
+			if (layer_value(&lc, layer, &co) && (a = cur_peek(&co)))
 				box_of(b, a, 0, &kx, &ky, &kw_, &kh);
 		}
 		if (im) {
@@ -2118,7 +2093,7 @@ static void paint_layers(struct canvas *c, const struct box *b, int img_p,
 		}
 		/* background-size */
 		a = bb = NULL;
-		if (layer_value(ls, layer, &cs)) {
+		if (layer_value(&ls, layer, &cs)) {
 			struct cur t;
 			float nw = -1, nh = -1;
 
@@ -2160,7 +2135,7 @@ static void paint_layers(struct canvas *c, const struct box *b, int img_p,
 			iw = aw;
 			ih = ah;
 		}
-		if (layer_value(lr, layer, &cr)) {
+		if (layer_value(&lr, layer, &cr)) {
 			static const struct {
 				const char *n;
 				char x, y;
@@ -2199,7 +2174,7 @@ static void paint_layers(struct canvas *c, const struct box *b, int img_p,
 		}
 		if (iw < 0.5f || ih < 0.5f)
 			continue;
-		if (layer_value(lp, layer, &cp))
+		if (layer_value(&lp, layer, &cp))
 			parse_position(&cp, st, aw - iw, ah - ih, &ox, &oy);
 		if (grad && !gradient_parse(cur_peek(&ci), st, iw, ih, cur, &g))
 			continue;
@@ -2261,6 +2236,12 @@ static void paint_layers(struct canvas *c, const struct box *b, int img_p,
 		c->cx1 = cx1;
 		c->cy1 = cy1;
 	}
+	cvlist_free(&li);
+	cvlist_free(&lp);
+	cvlist_free(&ls);
+	cvlist_free(&lr);
+	cvlist_free(&lo);
+	cvlist_free(&lc);
 }
 
 void paint_layers_of(struct canvas *c, const struct box *b, int img_p,

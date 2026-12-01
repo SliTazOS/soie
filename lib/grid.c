@@ -208,13 +208,15 @@ static void free_tracks(struct tracks *t);
 static void parse_tracks(const char *text, const struct style *st,
 	float avail, float g, struct tracks *t)
 {
+	struct cvlist l;
 	struct cur c;
 	const struct cv *v;
 
 	memset(t, 0, sizeof(*t));
 	if (!text || !strcmp(text, "none") || !strncmp(text, "subgrid", 7))
 		return;
-	cur_init(&c, css_cached_values(text));
+	css_component_values(text, strlen(text), &l);
+	cur_init(&c, &l);
 	while ((v = cur_peek(&c))) {
 		if (v->type == CT_BLOCK && v->delim == '[') {
 			add_names(t, v);
@@ -283,6 +285,7 @@ static void parse_tracks(const char *text, const struct style *st,
 			cur_next(&c);	/* skip what we do not know */
 		}
 	}
+	cvlist_free(&l);
 }
 
 static void free_tracks(struct tracks *t)
@@ -299,20 +302,20 @@ static void free_tracks(struct tracks *t)
 static int parse_areas(const char *text, struct area *a, int max, int *rows,
 	int *cols)
 {
-	const struct cvlist *l;
+	struct cvlist l;
 	int n = 0, r = 0, i;
 
 	*rows = *cols = 0;
 	if (!text || !strcmp(text, "none"))
 		return 0;
-	l = css_cached_values(text);
-	for (i = 0; i < l->n; i++) {
+	css_component_values(text, strlen(text), &l);
+	for (i = 0; i < l.n; i++) {
 		const char *s;
 		int col = 0;
 
-		if (l->v[i].type != CT_STRING)
+		if (l.v[i].type != CT_STRING)
 			continue;
-		for (s = l->v[i].str; *s; ) {
+		for (s = l.v[i].str; *s; ) {
 			char name[64];
 			size_t k = 0;
 			int j;
@@ -348,6 +351,7 @@ static int parse_areas(const char *text, struct area *a, int max, int *rows,
 		r++;
 	}
 	*rows = r;
+	cvlist_free(&l);
 	return n;
 }
 
@@ -420,6 +424,7 @@ static int line_of(const char *s, const struct tracks *t,
 	const struct area *areas, int nareas, int end, int row, int *span,
 	char *sname)
 {
+	struct cvlist l;
 	struct cur c;
 	const struct cv *v;
 	int line = -1, n = 0, is_span = 0;
@@ -429,7 +434,8 @@ static int line_of(const char *s, const struct tracks *t,
 	*sname = '\0';
 	if (!s || !strcmp(s, "auto"))
 		return -1;
-	cur_init(&c, css_cached_values(s));
+	css_component_values(s, strlen(s), &l);
+	cur_init(&c, &l);
 	while ((v = cur_next(&c))) {
 		if (cv_ident(v, "span"))
 			is_span = 1;
@@ -452,6 +458,7 @@ static int line_of(const char *s, const struct tracks *t,
 		if (line < 0)
 			line = 0;
 	}
+	cvlist_free(&l);
 	return line > GRID_LINES ? GRID_LINES : line;
 }
 

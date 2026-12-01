@@ -460,23 +460,14 @@ static void consume_token(struct ctok *t, struct cv *v)
 	v->delim = (unsigned char)c;
 }
 
-/* Preprocess: CR LF, CR, FF to LF; NUL to U+FFFD; NULL when clean. */
+/* Preprocess: CR LF, CR, FF to LF; NUL to U+FFFD. */
 static char *preprocess(const char *s, size_t len, size_t *out_len)
 {
 	struct buf b = { 0 };
 	size_t i;
 
-	for (i = 0; i < len; i++)
-		if (s[i] == '\r' || s[i] == '\f' || s[i] == '\0')
-			break;
-	if (i == len) {
-		*out_len = len;
-		return NULL;
-	}
 	buf_grow(&b, len);
-	if (i)
-		buf_add(&b, s, i);
-	for (; i < len; i++) {
+	for (i = 0; i < len; i++) {
 		if (s[i] == '\r') {
 			buf_putc(&b, '\n');
 			if (i + 1 < len && s[i + 1] == '\n')
@@ -515,7 +506,7 @@ static void tokenize_all(const char *s, size_t len, struct tstream *ts)
 	char *p = preprocess(s, len, &plen);
 	int cap = 0;
 
-	t.s = (const unsigned char *)(p ? p : s);
+	t.s = (const unsigned char *)p;
 	t.pos = 0;
 	t.len = plen;
 	ts->t = NULL;
@@ -673,46 +664,6 @@ int css_component_values(const char *s, size_t len, struct cvlist *out)
 	}
 	ts_free(&ts);
 	return 0;
-}
-
-#define NCVCACHE 1024
-
-static struct {
-	char *s;
-	size_t len;
-	unsigned hash, used;
-	struct cvlist l;
-} cv_cache[NCVCACHE];
-static unsigned cv_tick;
-
-const struct cvlist *css_cached_values(const char *s)
-{
-	size_t len = strlen(s), i;
-	unsigned h = 2166136261u, idx, best = 0;
-	int k;
-
-	for (i = 0; i < len; i++)
-		h = (h ^ (unsigned char)s[i]) * 16777619u;
-	idx = h & (NCVCACHE - 1);
-	for (k = 0; k < 8; k++) {
-		unsigned p = (idx + (unsigned)k) & (NCVCACHE - 1);
-
-		if (cv_cache[p].s && cv_cache[p].hash == h &&
-		    cv_cache[p].len == len && !memcmp(cv_cache[p].s, s, len)) {
-			cv_cache[p].used = ++cv_tick;
-			return &cv_cache[p].l;
-		}
-		if (!k || cv_cache[p].used < cv_cache[best].used)
-			best = p;
-	}
-	free(cv_cache[best].s);
-	cvlist_free(&cv_cache[best].l);
-	cv_cache[best].s = xstrndup(s, len);
-	cv_cache[best].len = len;
-	cv_cache[best].hash = h;
-	cv_cache[best].used = ++cv_tick;
-	css_component_values(s, len, &cv_cache[best].l);
-	return &cv_cache[best].l;
 }
 
 /* Cursors */

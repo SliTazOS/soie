@@ -29,7 +29,6 @@ struct face {
 	const void *doc;	/* web font: its document */
 	FT_Face ft;
 	int upem;
-	int csize;		/* FT_Set_Char_Size() size set on ft */
 	int failed;
 	/* face_metrics() of ft, in font units: read once */
 	FT_Face mft;
@@ -67,6 +66,6 @@ struct glyph {
 };
 
 int text_shape(const struct style *st, const char *s, size_t len,
-	const struct glyph **out);
+	struct glyph **out);
 
 #endif

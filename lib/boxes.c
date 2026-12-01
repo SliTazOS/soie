@@ -438,14 +438,14 @@ static void counter_fn(struct buf *b, const struct cv *f, int all)
 /* Text of ::before/::after: strings, attr(), quotes, counters. */
 static char *content_text(const char *content, const soie_node *el)
 {
-	const struct cvlist *l;
+	struct cvlist l;
 	struct buf b = { 0 };
 	int i;
 
 	buf_add(&b, "", 0);
-	l = css_cached_values(content);
-	for (i = 0; i < l->n; i++) {
-		const struct cv *v = &l->v[i];
+	css_component_values(content, strlen(content), &l);
+	for (i = 0; i < l.n; i++) {
+		const struct cv *v = &l.v[i];
 
 		if (v->type == CT_STRING) {
 			buf_add(&b, v->str, strlen(v->str));
@@ -465,6 +465,7 @@ static char *content_text(const char *content, const soie_node *el)
 		}
 		/* url(): not yet */
 	}
+	cvlist_free(&l);
 	return b.s;
 }
 
@@ -550,10 +551,12 @@ static struct box *marker(const soie_node *el, const struct style *st)
 		return NULL;
 	buf_add(&b, "", 0);
 	if (t[0] == '"') {
-		const struct cvlist *l = css_cached_values(t);
+		struct cvlist l;
 
-		if (l->n && l->v[0].type == CT_STRING)
-			buf_add(&b, l->v[0].str, strlen(l->v[0].str));
+		css_component_values(t, strlen(t), &l);
+		if (l.n && l.v[0].type == CT_STRING)
+			buf_add(&b, l.v[0].str, strlen(l.v[0].str));
+		cvlist_free(&l);
 	} else if (!strcmp(t, "disc")) {
 		buf_add(&b, "\xe2\x80\xa2 ", 4);
 	} else if (!strcmp(t, "circle")) {
