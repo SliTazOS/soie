@@ -37,6 +37,7 @@ static int stub_mode;
 void soie_fonts_stub(int on)
 {
 	stub_mode = on;
+	font_cache_clear();
 }
 
 int fonts_stub(void)
@@ -234,6 +235,7 @@ void face_close(struct face *x)
 		FT_Done_Face(x->ft);
 	x->ft = NULL;
 	x->mft = NULL;
+	x->csize = 0;
 }
 
 /* Matching */

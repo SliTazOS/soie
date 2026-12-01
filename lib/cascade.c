@@ -184,7 +184,6 @@ struct styledb {
 	char **fontfaces;		/* @font-face blocks, for later */
 	char **fontbases;		/* their sheets' URLs, for src */
 	int nfontfaces;
-	struct sval initial[NPROPS];
 	struct {
 		const struct style *parent, *style;
 	} *anon;			/* anonymous box styles, by parent */
@@ -315,6 +314,7 @@ static void bucket_free(struct bucket *b)
 
 static int media_check(struct styledb *db, const struct cvlist *l, int from,
 	int to);
+static void p_cache_clear(void);
 
 void styledb_free(struct styledb *db)
 {
@@ -323,6 +323,7 @@ void styledb_free(struct styledb *db)
 	/* text widths and font chains are cached by style and family:
 	 * these go with the rules */
 	font_cache_clear();
+	p_cache_clear();
 
 	for (i = 0; i < db->nmqs; i++)
 		cvlist_free(&db->mqs[i].q);
@@ -408,8 +409,6 @@ void styledb_free(struct styledb *db)
 	}
 	free(db->fontfaces);
 	free(db->fontbases);
-	for (i = 0; i < NPROPS; i++)
-		sval_free(&db->initial[i]);
 	free(db->anon);
 	free(db);
 }
@@ -1419,11 +1418,7 @@ static void adopted_sheets(struct styledb *db, soie_node *doc,
 
 static void hint(struct svec *out, const char *prop, const char *value)
 {
-	struct cvlist l;
-
-	css_component_values(value, strlen(value), &l);
-	parse_declaration(prop, &l, 0, out);
-	cvlist_free(&l);
+	parse_declaration(prop, css_cached_values(value), 0, out);
 }
 
 /* "rules for parsing dimension values": 100 -> 100px, 50% -> 50% */
@@ -1962,14 +1957,12 @@ static int substitute(struct vtmp *t, const struct cv *v, int n,
 
 static char *substitute_text(struct vtmp *t, const char *text)
 {
-	struct cvlist l;
+	const struct cvlist *l = css_cached_values(text);
 	struct buf b = { 0 };
 	int ok;
 
-	css_component_values(text, strlen(text), &l);
 	buf_add(&b, "", 0);
-	ok = substitute(t, l.v, l.n, &b, 0);
-	cvlist_free(&l);
+	ok = substitute(t, l->v, l->n, &b, 0);
 	if (!ok) {
 		buf_free(&b);
 		return NULL;
@@ -2142,6 +2135,9 @@ static const struct vars *compute_custom(struct styledb *db,
 
 /* Longhands */
 
+static struct sval initial_vals[NPROPS];
+static int initial_ready;
+
 static const struct style *intern_style(struct styledb *db,
 	struct style *s)
 {
@@ -2286,38 +2282,91 @@ static void fixups(struct style *s, const struct style *parent, int root)
 }
 
 /* A pending (var()) value made concrete, or 0 if invalid. */
-static int resolve_pending(struct vtmp *t, const struct sval *sv,
-	struct sval *out)
-{
-	char *text = substitute_text(t, sv->str);
-	struct cvlist l;
-	struct svec v = { NULL, 0, 0 };
-	int ok = 0, i, w;
+#define NPCACHE 1024
 
-	memset(out, 0, sizeof(*out));
-	if (!text)
-		return 0;
-	w = wide_text(text);
-	if (w) {
-		free(text);
-		out->type = (unsigned char)w;
-		out->prop = sv->prop;
-		return 1;
+static struct pentry {
+	const struct styledb *db;
+	const struct vars *vars;
+	const char *str;
+	short prop, shorthand;
+	unsigned char dark, ok;
+	struct sval sv;
+} p_cache[NPCACHE];
+
+static void p_cache_clear(void)
+{
+	int i;
+
+	for (i = 0; i < NPCACHE; i++) {
+		sval_free(&p_cache[i].sv);
+		p_cache[i].db = NULL;
 	}
-	css_component_values(text, strlen(text), &l);
-	free(text);
-	if (sv->shorthand < 0) {
-		ok = parse_longhand_value(sv->prop, &l, out);
-	} else if (parse_shorthand_value(sv->shorthand, &l, &v)) {
-		for (i = 0; i < v.n; i++)
-			if (v.v[i].prop == sv->prop) {
-				*out = v.v[i];
-				memset(&v.v[i], 0, sizeof(v.v[i]));
-				ok = 1;
+}
+
+static int resolve_pending(struct vtmp *t, const struct vars *vars,
+	const struct sval *sv, const struct sval **out)
+{
+	const char *istr = db_string(t->db, sv->str, strlen(sv->str));
+	unsigned h = ((unsigned)(size_t)vars * 31u ^
+		(unsigned)(size_t)istr) * 2654435761u ^
+		(unsigned)sv->prop * 40503u ^ (unsigned)color_dark;
+	struct pentry *e = &p_cache[h % (NPCACHE / 2) * 2];
+	const struct cvlist *l;
+	struct svec v = { NULL, 0, 0 };
+	struct sval res;
+	char *text;
+	int ok = 0, i, k, w;
+
+	for (k = 0; k < 2; k++)
+		if (e[k].db == t->db && e[k].vars == vars &&
+		    e[k].str == istr && e[k].prop == sv->prop &&
+		    e[k].shorthand == sv->shorthand &&
+		    e[k].dark == (unsigned char)color_dark) {
+			if (k == 1) {
+				struct pentry hit = e[1];
+
+				e[1] = e[0];
+				e[0] = hit;
 			}
-		svec_free(&v);
+			*out = &e[0].sv;
+			return e[0].ok;
+		}
+	memset(&res, 0, sizeof(res));
+	text = substitute_text(t, sv->str);
+	if (text) {
+		w = wide_text(text);
+		if (w) {
+			res.type = (unsigned char)w;
+			res.prop = sv->prop;
+			ok = 1;
+		} else {
+			l = css_cached_values(text);
+			if (sv->shorthand < 0) {
+				ok = parse_longhand_value(sv->prop, l, &res);
+			} else if (parse_shorthand_value(sv->shorthand, l, &v)) {
+				for (i = 0; i < v.n; i++)
+					if (v.v[i].prop == sv->prop) {
+						res = v.v[i];
+						memset(&v.v[i], 0,
+							sizeof(v.v[i]));
+						ok = 1;
+					}
+				svec_free(&v);
+			}
+		}
+		free(text);
 	}
-	cvlist_free(&l);
+	sval_free(&e[1].sv);
+	e[1] = e[0];
+	e[0].db = t->db;
+	e[0].vars = vars;
+	e[0].str = istr;
+	e[0].prop = sv->prop;
+	e[0].shorthand = sv->shorthand;
+	e[0].dark = (unsigned char)color_dark;
+	e[0].ok = (unsigned char)ok;
+	e[0].sv = res;
+	*out = &e[0].sv;
 	return ok;
 }
 
@@ -2370,8 +2419,7 @@ static const struct style *compute_style(struct styledb *db,
 	 * follow it */
 	for (k = -1; k < NPROPS; k++) {
 		const struct sval *sv;
-		struct sval tmp;
-		int mode, used = 0;
+		int mode;
 
 		i = k < 0 ? P_COLOR_SCHEME : k;
 		if (k == P_COLOR_SCHEME)
@@ -2384,24 +2432,19 @@ static const struct style *compute_style(struct styledb *db,
 		mode = sv ? sv->type : (props[i].inherited ? SV_INHERIT :
 			SV_INITIAL);
 		if (mode == SV_PENDING) {
-			used = resolve_pending(&t, sv, &tmp);
-			if (used) {
-				sv = &tmp;
-				mode = tmp.type;
-			} else {
+			if (resolve_pending(&t, s.vars, sv, &sv))
+				mode = sv->type;
+			else
 				mode = SV_UNSET;
-			}
 		}
 		if (mode == SV_UNSET || mode == SV_REVERT)
 			mode = props[i].inherited ? SV_INHERIT : SV_INITIAL;
 		if (mode == SV_INHERIT && parent)
 			s.v[i] = parent->v[i];
 		else if (mode == SV_INHERIT || mode == SV_INITIAL)
-			compute_value(i, &db->initial[i], &c, &s.v[i]);
+			compute_value(i, &initial_vals[i], &c, &s.v[i]);
 		else
 			compute_value(i, sv, &c, &s.v[i]);
-		if (used)
-			sval_free(&tmp);
 		/* a thread-local: set only when dark, light pages pay no
 		 * access per element */
 		if (i == P_COLOR_SCHEME && (dark = scheme_dark(db,
@@ -2643,8 +2686,8 @@ static void collect(struct styledb *db, const soie_node *el,
 		free(low);
 	}
 	if ((a = soie_element_get_attr(el, "class"))) {
-		char *copy = db->quirks ? lowdup(a) : xstrndup(a, strlen(a));
-		char *p = copy, *w;
+		const char *p = a, *w;
+		char wbuf[256];
 
 		while (*p) {
 			while (*p == ' ' || *p == '\t' || *p == '\n' ||
@@ -2655,18 +2698,35 @@ static void collect(struct styledb *db, const soie_node *el,
 			       *p != '\f' && *p != '\r')
 				p++;
 			if (p > w) {
-				char save = *p;
+				size_t wl = (size_t)(p - w), j;
+				char *tok = wl < sizeof(wbuf) ? wbuf :
+					xmalloc(wl + 1);
 
-				*p = '\0';
-				e = bucket_get(&db->classes, w, 0);
+				if (db->quirks) {
+					for (j = 0; j < wl; j++)
+						tok[j] = (char)(w[j] >= 'A' &&
+							w[j] <= 'Z' ?
+							w[j] + 32 : w[j]);
+				} else {
+					memcpy(tok, w, wl);
+				}
+				tok[wl] = '\0';
+				e = bucket_get(&db->classes, tok, 0);
 				ADD(e);
-				*p = save;
+				if (tok != wbuf)
+					free(tok);
 			}
 		}
-		free(copy);
 	}
-	low = lowdup(el->name);
-	e = bucket_get(&db->tags, low, 0);
+	low = NULL;
+	if (el->ns != SOIE_NS_HTML) {
+		for (a = el->name; *a; a++)
+			if (*a >= 'A' && *a <= 'Z') {
+				low = lowdup(el->name);
+				break;
+			}
+	}
+	e = bucket_get(&db->tags, low ? low : el->name, 0);
 	free(low);
 	ADD(e);
 	for (k = 0; k < (int)el->u.el.nattrs; k++)
@@ -2778,7 +2838,7 @@ static void style_element(struct styledb *db, soie_node *el,
 	const struct style *parent, float rem, const soie_node *scope)
 {
 	struct evec m = { NULL, 0, 0 };
-	struct cascade *cs = xmalloc(sizeof(*cs));
+	struct cascade cs_buf, *cs = &cs_buf;
 	struct svec hv = { NULL, 0, 0 };
 	struct srule inl;
 	struct rkey k;
@@ -2880,7 +2940,6 @@ static void style_element(struct styledb *db, soie_node *el,
 		else
 			el->u.el.after = st;
 	}
-	free(cs);
 	free(m.v);
 	svec_free(&hv);
 	svec_free(&inl.decls);
@@ -3026,7 +3085,7 @@ const struct style *anon_style(struct styledb *db, const struct style *parent)
 		if (props[i].inherited && parent)
 			s.v[i] = parent->v[i];
 		else
-			compute_value(i, &db->initial[i], &c, &s.v[i]);
+			compute_value(i, &initial_vals[i], &c, &s.v[i]);
 	}
 	s.v[P_DISPLAY].kw = (unsigned char)display_kw("block");
 	fixups(&s, parent, 0);
@@ -3039,20 +3098,78 @@ const struct style *anon_style(struct styledb *db, const struct style *parent)
 
 /* Entry points */
 
-static void parse_initial(struct styledb *db)
+static void parse_initial(void)
 {
 	int i;
 
+	if (initial_ready)
+		return;
 	for (i = 0; i < NPROPS; i++) {
 		struct cvlist l;
 		const char *s = props[i].initial;
 
 		css_component_values(s, strlen(s), &l);
-		if (!parse_longhand_value(i, &l, &db->initial[i]))
-			memset(&db->initial[i], 0, sizeof(db->initial[i]));
-		db->initial[i].prop = (short)i;
+		if (!parse_longhand_value(i, &l, &initial_vals[i]))
+			memset(&initial_vals[i], 0, sizeof(initial_vals[i]));
+		initial_vals[i].prop = (short)i;
 		cvlist_free(&l);
 	}
+	initial_ready = 1;
+}
+
+static struct layer ua_layer = { NULL, NULL, NULL, NULL, NULL, 1 };
+
+static struct {
+	struct srule **rules;
+	int nrules, sel_flags, ready;
+} ua_cache[4];
+
+static void load_ua(struct styledb *db)
+{
+	int m = (db->quirks ? 2 : 0) | (db->env.scripting ? 1 : 0), i;
+
+	if (!ua_cache[m].ready) {
+		struct styledb tmp;
+		struct pctx pc;
+		struct buf ua = { 0 };
+		/* HTML 15.3.6: quirks mode tables reset the inherited text */
+		static const char q[] = "table { font-weight: initial; "
+			"font-style: initial; font-variant-caps: initial; "
+			"font-size: initial; line-height: initial; "
+			"white-space: initial; text-align: initial }";
+
+		memset(&tmp, 0, sizeof(tmp));
+		tmp.quirks = db->quirks;
+		tmp.env.scripting = db->env.scripting;
+		memset(&pc, 0, sizeof(pc));
+		pc.origin = O_UA;
+		pc.layer = &ua_layer;
+		for (i = 0; ua_css[i]; i++)
+			buf_add(&ua, ua_css[i], strlen(ua_css[i]));
+		load_sheet(&tmp, ua.s, ua.len, &pc);
+		buf_free(&ua);
+		if (tmp.quirks)
+			load_sheet(&tmp, q, sizeof(q) - 1, &pc);
+		ua_cache[m].rules = tmp.rules;
+		ua_cache[m].nrules = tmp.nrules;
+		ua_cache[m].sel_flags = tmp.sel_flags;
+		ua_cache[m].ready = 1;
+		for (i = 0; i < tmp.nmqs; i++)
+			cvlist_free(&tmp.mqs[i].q);
+		free(tmp.mqs);
+		free(tmp.sels);
+		bucket_free(&tmp.ids);
+		bucket_free(&tmp.classes);
+		bucket_free(&tmp.tags);
+		bucket_free(&tmp.attrs);
+		bucket_free(&tmp.parts);
+		free(tmp.root.v);
+		free(tmp.universal.v);
+	}
+	for (i = 0; i < ua_cache[m].nrules; i++)
+		index_rule(db, ua_cache[m].rules[i]);
+	db->order = (unsigned)ua_cache[m].nrules;
+	db->sel_flags |= ua_cache[m].sel_flags;
 }
 
 char *document_base(soie_node *doc, const char *base)
@@ -3733,28 +3850,9 @@ int soie_style_document(soie_node *doc, const soie_style_options *opts)
 	db->quirks = doc->u.doc->quirks == SOIE_QUIRKS;
 	for (i = 0; i < 3; i++)
 		db->roots[i].name = NULL;
-	parse_initial(db);
-
+	parse_initial();
+	load_ua(db);
 	memset(&pc, 0, sizeof(pc));
-	pc.origin = O_UA;
-	pc.layer = &db->roots[O_UA];
-	{
-		struct buf ua = { 0 };
-
-		for (i = 0; ua_css[i]; i++)
-			buf_add(&ua, ua_css[i], strlen(ua_css[i]));
-		load_sheet(db, ua.s, ua.len, &pc);
-		buf_free(&ua);
-	}
-	if (db->quirks) {
-		/* HTML 15.3.6: quirks mode tables reset the inherited text */
-		static const char q[] = "table { font-weight: initial; "
-			"font-style: initial; font-variant-caps: initial; "
-			"font-size: initial; line-height: initial; "
-			"white-space: initial; text-align: initial }";
-
-		load_sheet(db, q, sizeof(q) - 1, &pc);
-	}
 	if (opts && opts->user_css) {
 		pc.origin = O_USER;
 		pc.layer = &db->roots[O_USER];

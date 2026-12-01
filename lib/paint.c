@@ -65,15 +65,13 @@ static void clip_rect(struct canvas *c, const struct box *b)
 	const char *s = b->style ? b->style->v[P_CLIP].u.str : NULL;
 	float x, y, v[4], em;
 	const struct cv *f, *a;
-	struct cvlist l;
 	struct cur k;
 	int n = 0;
 
 	if (!s || !strcmp(s, "auto") || (!kw(b->style, P_POSITION,
 	    "absolute") && !kw(b->style, P_POSITION, "fixed")))
 		return;
-	css_component_values(s, strlen(s), &l);
-	cur_init(&k, &l);
+	cur_init(&k, css_cached_values(s));
 	if (cv_func(f = cur_next(&k), "rect")) {
 		x = b->x - b->p[3] - b->b[3];
 		y = b->y - b->p[0] - b->b[0];
@@ -91,7 +89,6 @@ static void clip_rect(struct canvas *c, const struct box *b)
 		if (n == 4)
 			clip_to(c, x + v[3], y + v[0], x + v[1], y + v[2]);
 	}
-	cvlist_free(&l);
 }
 
 /* Does b's overflow clip its content (to its padding box) */
@@ -226,7 +223,8 @@ static void fill_span(struct canvas *c, int j, int i0, int i1,
 	const unsigned char *rgba)
 {
 	unsigned char v[4], *p;
-	int r = c->bgr ? 2 : 0, a;
+	int r = c->bgr ? 2 : 0, a, r0, g0, b0, inv;
+	uint32_t px;
 
 	v[0] = rgba[r];
 	v[1] = rgba[1];
@@ -235,15 +233,22 @@ static void fill_span(struct canvas *c, int j, int i0, int i1,
 	p = c->px + (size_t)j * (size_t)c->stride + (size_t)i0 * 4;
 	a = (int)((float)rgba[3] * c->alpha + 0.5f);
 	if (a >= 255) {
+		memcpy(&px, v, 4);
 		for (; i0 < i1; i0++, p += 4)
-			memcpy(p, v, 4);
+			memcpy(p, &px, 4);
 		return;
 	}
-	for (; a > 0 && i0 < i1; i0++, p += 4) {
-		p[0] = (unsigned char)div255(v[0] * a + p[0] * (255 - a));
-		p[1] = (unsigned char)div255(v[1] * a + p[1] * (255 - a));
-		p[2] = (unsigned char)div255(v[2] * a + p[2] * (255 - a));
-		p[3] = (unsigned char)(a + div255(p[3] * (255 - a)));
+	if (a <= 0)
+		return;
+	r0 = v[0] * a;
+	g0 = v[1] * a;
+	b0 = v[2] * a;
+	inv = 255 - a;
+	for (; i0 < i1; i0++, p += 4) {
+		p[0] = (unsigned char)div255(r0 + p[0] * inv);
+		p[1] = (unsigned char)div255(g0 + p[1] * inv);
+		p[2] = (unsigned char)div255(b0 + p[2] * inv);
+		p[3] = (unsigned char)(a + div255(p[3] * inv));
 	}
 }
 
@@ -499,16 +504,33 @@ static const struct gcache *glyph(int fi, float size, unsigned id,
 	int sz = (int)(size * 64 + 0.5f), flags = bold | italic << 1;
 	unsigned h = ((unsigned)fi * 31u + (unsigned)sz) * 2654435761u ^ id *
 		40503u ^ (unsigned)flags;
-	struct gcache *g = &glyphs[h % NGLYPHS];
+	struct gcache *set = &glyphs[h % (NGLYPHS / 4) * 4], *g;
 	struct face *x = &faces[fi];
 	FT_GlyphSlot s;
-	int row;
+	int k, row;
 
-	if (g->bits && g->face == fi && g->size == sz && g->id == (int)id &&
-	    g->flags == flags)
-		return g;
-	if (!face_open(x) || FT_Set_Char_Size(x->ft, 0, sz, 72, 72) ||
-	    FT_Load_Glyph(x->ft, id, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT))
+	for (k = 0; k < 4; k++) {
+		g = &set[k];
+		if (g->bits && g->face == fi && g->size == sz &&
+		    g->id == (int)id && g->flags == flags) {
+			if (k > 0) {
+				struct gcache hit = *g;
+
+				for (; k > 0; k--)
+					set[k] = set[k - 1];
+				set[0] = hit;
+			}
+			return &set[0];
+		}
+	}
+	if (!face_open(x))
+		return NULL;
+	if (x->csize != sz) {
+		if (FT_Set_Char_Size(x->ft, 0, sz, 72, 72))
+			return NULL;
+		x->csize = sz;
+	}
+	if (FT_Load_Glyph(x->ft, id, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT))
 		return NULL;
 	s = x->ft->glyph;
 	if (bold)
@@ -518,7 +540,10 @@ static const struct gcache *glyph(int fi, float size, unsigned id,
 	if (FT_Render_Glyph(s, FT_RENDER_MODE_NORMAL) ||
 	    s->bitmap.pixel_mode != FT_PIXEL_MODE_GRAY)
 		return NULL;
-	free(g->bits);
+	free(set[3].bits);
+	for (k = 3; k > 0; k--)
+		set[k] = set[k - 1];
+	g = &set[0];
 	g->face = fi;
 	g->size = sz;
 	g->id = (int)id;
@@ -538,7 +563,7 @@ static const struct gcache *glyph(int fi, float size, unsigned id,
 static void draw_text(struct canvas *c, const struct style *st,
 	const char *s, size_t len, float x, float base, float jspace)
 {
-	struct glyph *gs;
+	const struct glyph *gs;
 	unsigned char rgba[4];
 	float em = st->v[P_FONT_SIZE].u.len.px, extra = 0;
 	int n, k, want = (int)st->v[P_FONT_WEIGHT].u.num;
@@ -553,15 +578,12 @@ static void draw_text(struct canvas *c, const struct style *st,
 
 		style_rgba(st, P_COLOR, rgba);
 		if (fc && !ascii_ieq(fc, "currentcolor")) {
-			struct cvlist l;
 			struct cur k;
 			struct color col;
 
-			css_component_values(fc, strlen(fc), &l);
-			cur_init(&k, &l);
+			cur_init(&k, css_cached_values(fc));
 			if (parse_color(&k, &col) && !col.current)
 				color_to_rgba(&col, rgba);
-			cvlist_free(&l);
 		}
 	}
 	if (text_mask_pass) {
@@ -575,7 +597,7 @@ static void draw_text(struct canvas *c, const struct style *st,
 		return;
 	n = text_shape(st, s, len, &gs);
 	for (k = 0; k < n; k++) {
-		struct glyph *g = &gs[k];
+		const struct glyph *g = &gs[k];
 		float gx = x + g->x + extra;
 
 		if (jspace && s[g->cluster] == ' ' &&
@@ -608,7 +630,6 @@ static void draw_text(struct canvas *c, const struct style *st,
 				}
 		}
 	}
-	free(gs);
 }
 
 void paint_text(struct canvas *c, const struct style *st, const char *s,
@@ -953,15 +974,47 @@ static int round_push(struct canvas *c, float x, float y, float w, float h,
 	m = malloc((size_t)(x1 - x0) * (size_t)(y1 - y0) + 1);
 	if (!m)
 		abort();
-	for (j = y0; j < y1; j++)
-		for (i = x0; i < x1; i++) {
-			int a = rrect_cov((float)i + c->ox, (float)j + c->oy, x,
-				y, x + w, y + h, r);
+	for (j = y0; j < y1; j++) {
+		float py = (float)j + c->oy;
+		unsigned char *row = m + (size_t)(j - y0) * (size_t)(x1 - x0);
+		int f0 = x1, f1 = x0;
 
-			m[(size_t)(j - y0) * (size_t)(x1 - x0) + (size_t)(i -
-				x0)] = (unsigned char)(a * mask_at(c, i, j) /
+		if (!c->mask && py >= y && py + 1 <= y + h) {
+			float lx = x, rx = x + w;
+
+			if (py < y + r[4] && x + r[0] > lx)
+				lx = x + r[0];
+			if (py + 1 > y + h - r[7] && x + r[3] > lx)
+				lx = x + r[3];
+			if (py < y + r[5] && x + w - r[1] < rx)
+				rx = x + w - r[1];
+			if (py + 1 > y + h - r[6] && x + w - r[2] < rx)
+				rx = x + w - r[2];
+			f0 = iceil(lx - c->ox);
+			f1 = ifloor(rx - c->ox);
+			if (f0 < x0)
+				f0 = x0;
+			if (f1 > x1)
+				f1 = x1;
+			while (f0 < f1 && (float)f0 + c->ox < lx)
+				f0++;
+			while (f0 < f1 && (float)(f1 - 1) + c->ox + 1 > rx)
+				f1--;
+		}
+		for (i = x0; i < x1; i++) {
+			int a;
+
+			if (i == f0 && f0 < f1) {
+				memset(row + (f0 - x0), 255, (size_t)(f1 - f0));
+				i = f1 - 1;
+				continue;
+			}
+			a = rrect_cov((float)i + c->ox, py, x, y, x + w, y + h,
+				r);
+			row[i - x0] = (unsigned char)(a * mask_at(c, i, j) /
 				255);
 		}
+	}
 	*save = *c;
 	c->mask = m;
 	c->mx0 = x0;
@@ -1161,20 +1214,18 @@ static int shadows(const struct style *st, struct shadow *sh)
 {
 	const char *s = st ? st->v[P_BOX_SHADOW].u.str : NULL;
 	float em;
-	struct cvlist l;
 	struct cur k;
 	const struct cv *v;
 	unsigned char cur[4];
 	int n = 0, nl = 0, ok = 1;
 
-	if (!s || !strcmp(s, "none"))
+	if (!s || (s[0] == 'n' && !strcmp(s, "none")))
 		return 0;
 	em = st->v[P_FONT_SIZE].u.len.px;
 	style_rgba(st, P_COLOR, cur);
 	memset(sh, 0, sizeof(*sh));
 	memcpy(sh->rgba, cur, 4);
-	css_component_values(s, strlen(s), &l);
-	cur_init(&k, &l);
+	cur_init(&k, css_cached_values(s));
 	while ((v = cur_peek(&k))) {
 		struct color col;
 
@@ -1218,7 +1269,6 @@ static int shadows(const struct style *st, struct shadow *sh)
 			break;
 		}
 	}
-	cvlist_free(&l);
 	return ok && nl >= 2 ? n + 1 : 0;
 }
 
@@ -2336,7 +2386,6 @@ static void transform_origin(const struct box *b, float w, float h, float *ox,
 {
 	const char *s = b->style->v[P_TRANSFORM_ORIGIN].u.str;
 	float em = b->style->v[P_FONT_SIZE].u.len.px;
-	struct cvlist l;
 	struct cur k;
 	const struct cv *v;
 	int n = 0;
@@ -2345,8 +2394,7 @@ static void transform_origin(const struct box *b, float w, float h, float *ox,
 	*oy = h / 2;
 	if (!s)
 		return;
-	css_component_values(s, strlen(s), &l);
-	cur_init(&k, &l);
+	cur_init(&k, css_cached_values(s));
 	while ((v = cur_next(&k)) && n < 2) {
 		if (cv_ident(v, "left"))
 			*ox = 0;
@@ -2364,7 +2412,6 @@ static void transform_origin(const struct box *b, float w, float h, float *ox,
 			*oy = css_len_px(v, h, em);
 		n++;
 	}
-	cvlist_free(&l);
 }
 
 /* The box being painted into its own canvas, to be transformed */
