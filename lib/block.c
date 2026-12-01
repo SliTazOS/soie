@@ -703,19 +703,32 @@ static void tr_skip(const char **sp)
  * stays where it is laid out and is painted through the matrix,
  * paint.c). The 3D functions keep their 2D part.
  */
+static int is_none(const char *s)
+{
+	return !s || (s[0] == 'n' && s[1] == 'o' && s[2] == 'n' &&
+		s[3] == 'e' && !s[4]);
+}
+
 int box_transform(const struct box *b, float *m)
 {
 	const struct style *st = b->style;
 	const char *s;
-	float bw = b->w + hedges(b), bh = b->h + vedges(b), t[6], v[16];
+	float bw, bh, t[6], v[16];
 	int kind = 0;
 
 	m[0] = m[3] = 1;
 	m[1] = m[2] = m[4] = m[5] = 0;
 	if (!st || b->type == B_INLINE || b->type == B_TEXT)
 		return 0;
+	if (is_none(st->v[P_TRANSFORM].u.str) &&
+	    is_none(st->v[P_TRANSLATE].u.str) &&
+	    is_none(st->v[P_ROTATE].u.str) &&
+	    is_none(st->v[P_SCALE].u.str))
+		return 0;
+	bw = b->w + hedges(b);
+	bh = b->h + vedges(b);
 	s = st->v[P_TRANSLATE].u.str;
-	if (s && strcmp(s, "none")) {
+	if (!is_none(s)) {
 		m[4] = tr_len(&s, b, bw);
 		tr_skip(&s);
 		if (*s)
@@ -723,7 +736,7 @@ int box_transform(const struct box *b, float *m)
 		kind = 1;
 	}
 	s = st->v[P_ROTATE].u.str;
-	if (s && strcmp(s, "none")) {
+	if (!is_none(s)) {
 		float a;
 
 		/* `x 90deg`, `1 0 0 90deg`: not in the plane, left out */
@@ -747,7 +760,7 @@ int box_transform(const struct box *b, float *m)
 		}
 	}
 	s = st->v[P_SCALE].u.str;
-	if (s && strcmp(s, "none")) {
+	if (!is_none(s)) {
 		char *e;
 
 		t[0] = strtof(s, &e);
@@ -765,7 +778,7 @@ int box_transform(const struct box *b, float *m)
 		}
 	}
 	s = st->v[P_TRANSFORM].u.str;
-	if (!s || !strcmp(s, "none"))
+	if (is_none(s))
 		return kind;
 	while (*s) {
 		const char *name = s, *a;

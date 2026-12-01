@@ -63,6 +63,10 @@ static struct glyph *add_glyph(struct glyph **g, int n, int *cap)
 }
 
 /* Glyphs of s[from, to) in face fi, appended at pen x. */
+#ifdef SOIE_HARFBUZZ
+static hb_buffer_t *hb_buf;
+#endif
+
 static int shape_run(int fi, float em, const char *s, size_t len,
 	size_t from, size_t to, struct glyph **g, int n, int *cap,
 	float *pen)
@@ -70,7 +74,6 @@ static int shape_run(int fi, float em, const char *s, size_t len,
 	struct face *x = &faces[fi];
 	float scale = em / (float)x->upem;
 #ifdef SOIE_HARFBUZZ
-	hb_buffer_t *buf;
 	hb_glyph_info_t *info;
 	hb_glyph_position_t *pos;
 	unsigned i, count;
@@ -81,13 +84,16 @@ static int shape_run(int fi, float em, const char *s, size_t len,
 		x->hb = hb_font_create(hf);
 		hb_face_destroy(hf);
 	}
-	buf = hb_buffer_create();
-	hb_buffer_add_utf8(buf, s, (int)len, (unsigned)from,
+	if (!hb_buf)
+		hb_buf = hb_buffer_create();
+	else
+		hb_buffer_clear_contents(hb_buf);
+	hb_buffer_add_utf8(hb_buf, s, (int)len, (unsigned)from,
 		(int)(to - from));
-	hb_buffer_guess_segment_properties(buf);
-	hb_shape(x->hb, buf, NULL, 0);
-	info = hb_buffer_get_glyph_infos(buf, &count);
-	pos = hb_buffer_get_glyph_positions(buf, &count);
+	hb_buffer_guess_segment_properties(hb_buf);
+	hb_shape(x->hb, hb_buf, NULL, 0);
+	info = hb_buffer_get_glyph_infos(hb_buf, &count);
+	pos = hb_buffer_get_glyph_positions(hb_buf, &count);
 	for (i = 0; i < count; i++) {
 		struct glyph *gl = add_glyph(g, n, cap);
 
@@ -101,7 +107,6 @@ static int shape_run(int fi, float em, const char *s, size_t len,
 		*pen += gl->adv;
 		n++;
 	}
-	hb_buffer_destroy(buf);
 #else
 	FT_UInt prev = 0;
 	size_t i = from;
@@ -196,13 +201,28 @@ static char *caps_copy(const char *s, size_t len, int all, char *small)
 /*
  * Shape s: split it into runs of the face each character needs (and,
  * for small caps, of one size), shape them, then add letter-spacing
- * and word-spacing. Returns the glyph count; *out is malloc'ed.
+ * and word-spacing. Returns the glyph count; *out is kept in the shape
+ * cache (or a static buffer for long lines) until the next call.
  */
-int text_shape(const struct style *st, const char *s, size_t len,
-	struct glyph **out)
+#define NSHAPES 2048
+
+static struct sentry {
+	const struct style *st;
+	unsigned hash;
+	unsigned short len;
+	int n, cap;
+	char s[126];
+	struct glyph *g;
+} shapes[NSHAPES];
+
+static struct glyph *scratch_g;
+static int scratch_cap;
+
+static int shape_into(const struct style *st, const char *s, size_t len,
+	struct glyph **gp, int *capp)
 {
-	struct glyph *g = NULL;
-	int n = 0, cap = 0, k, sc = small_caps(st);
+	struct glyph *g = *gp;
+	int n = 0, cap = *capp, k, sc = small_caps(st);
 	float pen = 0, ls, ws, shift = 0, em = font_size(st);
 	size_t i = 0;
 	const char *orig = s;
@@ -267,7 +287,49 @@ int text_shape(const struct style *st, const char *s, size_t len,
 					shift += ws;
 			}
 		}
-	*out = g;
+	*gp = g;
+	*capp = cap;
+	return n;
+}
+
+int text_shape(const struct style *st, const char *s, size_t len,
+	const struct glyph **out)
+{
+	struct sentry *e;
+	unsigned h = 2166136261u;
+	size_t i;
+	int k, n;
+
+	if (len && len < sizeof(e->s)) {
+		for (i = 0; i < len; i++)
+			h = (h ^ (unsigned char)s[i]) * 16777619u;
+		h ^= (unsigned)(size_t)st;
+		e = &shapes[h % (NSHAPES / 2) * 2];
+		for (k = 0; k < 2; k++)
+			if (e[k].st == st && e[k].hash == h &&
+			    e[k].len == len && !memcmp(e[k].s, s, len)) {
+				*out = e[k].g;
+				return e[k].n;
+			}
+		{
+			struct glyph *g = e[1].g;
+			int cap = e[1].cap;
+
+			n = shape_into(st, s, len, &g, &cap);
+			e[1] = e[0];
+			e->st = st;
+			e->hash = h;
+			e->len = (unsigned short)len;
+			e->n = n;
+			e->cap = cap;
+			e->g = g;
+			memcpy(e->s, s, len);
+			*out = g;
+			return n;
+		}
+	}
+	n = shape_into(st, s, len, &scratch_g, &scratch_cap);
+	*out = scratch_g;
 	return n;
 }
 
@@ -285,12 +347,16 @@ static struct wentry {
 
 void width_cache_clear(void)
 {
+	int i;
+
 	memset(widths, 0, sizeof(widths));
+	for (i = 0; i < NSHAPES; i++)
+		shapes[i].st = NULL;
 }
 
 float text_width(const struct style *st, const char *s, size_t len)
 {
-	struct glyph *g;
+	const struct glyph *g;
 	struct wentry *e = NULL;
 	unsigned h = 2166136261u;
 	float w = 0, ls, ws, em;
@@ -324,7 +390,6 @@ float text_width(const struct style *st, const char *s, size_t len)
 	n = text_shape(st, s, len, &g);
 	for (k = 0; k < n; k++)
 		w += g[k].adv;
-	free(g);
 	spacing(st, &ls, &ws);
 	if (ls || ws)
 		for (i = 0; i < len; i++) {

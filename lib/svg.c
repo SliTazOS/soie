@@ -2208,14 +2208,12 @@ int clip_path_paint(struct canvas *c, const struct box *b)
 	struct mat m = { 1, 0, 0, 1, 0, 0 };
 	struct poly p, segs;
 	struct pb pb;
-	struct cvlist l;
 	struct cur k;
 	int i, evenodd = 0, ok = 0;
 
 	if (!s || !strcmp(s, "none"))
 		return 0;
-	css_component_values(s, strlen(s), &l);
-	cur_init(&k, &l);
+	cur_init(&k, css_cached_values(s));
 	while ((v = cur_next(&k))) {
 		if (v->type == CT_FUNCTION || v->type == CT_URL)
 			fn = v;
@@ -2301,6 +2299,5 @@ int clip_path_paint(struct canvas *c, const struct box *b)
 		poly_fill(c, &p, evenodd, black, NULL);
 	free(p.e);
 	free(segs.e);
-	cvlist_free(&l);
 	return ok;
 }

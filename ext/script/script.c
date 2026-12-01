@@ -47,7 +47,8 @@
  * stack. */
 #define STACK_SIZE (4 << 20)
 
-extern const char dom_js[];
+extern const unsigned char dom_bc[];
+extern const size_t dom_bc_len;
 
 static size_t memory_limit(void)
 {
@@ -3628,37 +3629,14 @@ static JSModuleDef *mod_load(JSContext *js, const char *name, void *opaque)
 /* The hooks */
 
 /*
- * dom.js, compiled once for the process: each page and worker context
- * reads its bytecode, several times cheaper than parsing 160 KB again.
+ * dom.js, compiled to QuickJS bytecode at build time (dom-js.c): each
+ * page and worker context reads it without parsing 160 KB of JS.
  */
-static uint8_t *dom_bc;
-static size_t dom_bc_len;
-static pthread_mutex_t dom_bc_lock = PTHREAD_MUTEX_INITIALIZER;
-
 static JSValue eval_dom_js(JSContext *js)
 {
-	JSValue f;
+	JSValue f = JS_ReadObject(js, dom_bc, dom_bc_len,
+		JS_READ_OBJ_BYTECODE);
 
-	pthread_mutex_lock(&dom_bc_lock);
-	if (!dom_bc) {
-		uint8_t *b;
-
-		f = JS_Eval(js, dom_js, strlen(dom_js), "soie:dom.js",
-			JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
-		if (JS_IsException(f)) {
-			pthread_mutex_unlock(&dom_bc_lock);
-			return f;
-		}
-		/* out of this context's allocator: it outlives it */
-		if ((b = JS_WriteObject(js, &dom_bc_len, f,
-		    JS_WRITE_OBJ_BYTECODE)) && (dom_bc = malloc(dom_bc_len)))
-			memcpy(dom_bc, b, dom_bc_len);
-		js_free(js, b);
-		pthread_mutex_unlock(&dom_bc_lock);
-		return JS_EvalFunction(js, f);
-	}
-	pthread_mutex_unlock(&dom_bc_lock);
-	f = JS_ReadObject(js, dom_bc, dom_bc_len, JS_READ_OBJ_BYTECODE);
 	if (JS_IsException(f))
 		return f;
 	return JS_EvalFunction(js, f);

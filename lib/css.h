@@ -93,6 +93,7 @@ void cv_free(struct cv *v);
 void cvlist_free(struct cvlist *l);
 void cvlist_add(struct cvlist *l, const struct cv *v);
 int css_component_values(const char *s, size_t len, struct cvlist *out);
+const struct cvlist *css_cached_values(const char *s);
 struct crule **css_parse_stylesheet(const char *s, size_t len, int *n);
 extern int css_raw_blocks;	/* tests: keep qualified rule blocks raw */
 void css_parse_block(struct cvlist *block, struct crule *into, int nested);

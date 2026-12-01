@@ -18,13 +18,40 @@ const struct propdef props[NPROPS] = {
 #undef PROP
 };
 
+static unsigned prop_hash(const char *s)
+{
+	unsigned h = 2166136261u;
+
+	for (; *s; s++) {
+		unsigned char c = (unsigned char)*s;
+
+		if (c >= 'A' && c <= 'Z')
+			c += 32;
+		h = (h ^ c) * 16777619u;
+	}
+	return h;
+}
+
+static short prop_ht[512];
+static int prop_ht_ready;
+
 int prop_lookup(const char *name)
 {
+	unsigned h;
 	int i;
 
-	for (i = 0; i < NPROPS; i++)
-		if (ascii_ieq(name, props[i].name))
-			return i;
+	if (!prop_ht_ready) {
+		for (i = 0; i < NPROPS; i++) {
+			h = prop_hash(props[i].name) & 511;
+			while (prop_ht[h])
+				h = (h + 1) & 511;
+			prop_ht[h] = (short)(i + 1);
+		}
+		prop_ht_ready = 1;
+	}
+	for (h = prop_hash(name) & 511; (i = prop_ht[h]); h = (h + 1) & 511)
+		if (ascii_ieq(name, props[i - 1].name))
+			return i - 1;
 	return -1;
 }
 
@@ -511,16 +538,54 @@ static const char *const short_aliases[][2] = {
 	{ NULL, NULL }
 };
 
+static short alias_ht[256];
+static short short_ht[256];
+static const char *short_key[256];
+static short short_val[256];
+static int short_ht_ready;
+
+static void init_short_ht(void)
+{
+	unsigned h;
+	int i, k;
+
+	for (i = 0; aliases[i][0]; i++) {
+		h = prop_hash(aliases[i][0]) & 255;
+		while (alias_ht[h])
+			h = (h + 1) & 255;
+		alias_ht[h] = (short)(i + 1);
+	}
+	for (i = 0; i < NSHORTHANDS; i++) {
+		h = prop_hash(shorthand_names[i]) & 255;
+		while (short_ht[h])
+			h = (h + 1) & 255;
+		short_ht[h] = 1;
+		short_key[h] = shorthand_names[i];
+		short_val[h] = (short)i;
+	}
+	for (i = 0; short_aliases[i][0]; i++) {
+		for (k = 0; k < NSHORTHANDS; k++)
+			if (!strcmp(short_aliases[i][1], shorthand_names[k]))
+				break;
+		h = prop_hash(short_aliases[i][0]) & 255;
+		while (short_ht[h])
+			h = (h + 1) & 255;
+		short_ht[h] = 1;
+		short_key[h] = short_aliases[i][0];
+		short_val[h] = (short)k;
+	}
+	short_ht_ready = 1;
+}
+
 int shorthand_lookup(const char *name)
 {
-	int i;
+	unsigned h;
 
-	for (i = 0; short_aliases[i][0]; i++)
-		if (ascii_ieq(name, short_aliases[i][0]))
-			name = short_aliases[i][1];
-	for (i = 0; i < NSHORTHANDS; i++)
-		if (ascii_ieq(name, shorthand_names[i]))
-			return i;
+	if (!short_ht_ready)
+		init_short_ht();
+	for (h = prop_hash(name) & 255; short_ht[h]; h = (h + 1) & 255)
+		if (ascii_ieq(name, short_key[h]))
+			return short_val[h];
 	return -1;
 }
 
@@ -1736,14 +1801,21 @@ int parse_declaration(const char *name, const struct cvlist *value,
 {
 	int prop, sh = -1, start = out->n, wide, var, i, lh[NPROPS + 1];
 
-	for (i = 0; aliases[i][0]; i++)
-		if (ascii_ieq(name, aliases[i][0])) {
-			name = aliases[i][1];
-			break;
-		}
 	prop = prop_lookup(name);
-	if (prop < 0 && (sh = shorthand_lookup(name)) < 0)
-		return 0;
+	if (prop < 0) {
+		unsigned h;
+
+		if (!short_ht_ready)
+			init_short_ht();
+		for (h = prop_hash(name) & 255; (i = alias_ht[h]);
+		     h = (h + 1) & 255)
+			if (ascii_ieq(name, aliases[i - 1][0])) {
+				prop = prop_lookup(aliases[i - 1][1]);
+				break;
+			}
+		if (prop < 0 && (sh = shorthand_lookup(name)) < 0)
+			return 0;
+	}
 	wide = wide_keyword(value);
 	var = wide ? 0 : has_var(value->v, value->n);
 	if (var == 2) {

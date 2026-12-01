@@ -152,14 +152,37 @@ ext/script/qjs-%.o: $(QUICKJS_SRC)/%.c
 		-DCONFIG_VERSION=\"$$(cat $(QUICKJS_SRC)/VERSION)\" \
 		-c -o $@ $<
 
-ext/script/dom-js.c: ext/script/dom.js
-	{ echo 'const char dom_js[] ='; \
-	  sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$$/\\n"/' $<; \
-	  echo ';'; } > $@
+ext/script/dom-js.c: ext/script/dom.js $(QJS_OBJS)
+	printf '%s\n' '#include <stdio.h>' '#include <stdlib.h>' \
+		'#include <quickjs.h>' \
+		'int main(int c, char **v) {' \
+		'	FILE *fp = c > 1 ? fopen(v[1], "rb") : NULL;' \
+		'	long n; char *s; size_t len, i; uint8_t *b;' \
+		'	JSRuntime *rt; JSContext *js; JSValue f;' \
+		'	if (!fp || fseek(fp, 0, SEEK_END) || (n = ftell(fp)) < 0 ||' \
+		'	    fseek(fp, 0, SEEK_SET) || !(s = malloc((size_t)n + 1)) ||' \
+		'	    fread(s, 1, (size_t)n, fp) != (size_t)n) return 1;' \
+		'	s[n] = 0; fclose(fp);' \
+		'	rt = JS_NewRuntime(); js = JS_NewContext(rt);' \
+		'	JS_SetStripInfo(rt, JS_STRIP_SOURCE);' \
+		'	f = JS_Eval(js, s, (size_t)n, "soie:dom.js",' \
+		'		JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);' \
+		'	b = JS_WriteObject(js, &len, f, JS_WRITE_OBJ_BYTECODE);' \
+		'	if (!b) return 1;' \
+		'	printf("#include <stddef.h>\nconst unsigned char dom_bc[] = {");' \
+		'	for (i = 0; i < len; i++)' \
+		'		printf("%s%u,", i % 16 ? "" : "\n\t", b[i]);' \
+		'	printf("\n};\nconst size_t dom_bc_len = sizeof(dom_bc);\n");' \
+		'	js_free(js, b); JS_FreeValue(js, f);' \
+		'	JS_FreeContext(js); JS_FreeRuntime(rt); free(s);' \
+		'	return 0;' \
+		'}' | $(CC) -isystem $(QJS_INC) -x c - -x none $(QJS_OBJS) \
+		-lm -lpthread $(QJS_ATOMIC) -o ext/script/dom-bc
+	ASAN_OPTIONS=detect_leaks=0 ./ext/script/dom-bc $< > $@
+	rm -f ext/script/dom-bc
 
 ext/script/script.o: CPPFLAGS += -isystem $(QJS_INC)
 ext/script/script.o: $(wildcard $(QJS_INC)/quickjs.h)
-ext/script/dom-js.o: CFLAGS += -Wno-overlength-strings
 ext/script/script.o ext/script/dom-js.o: $(HEADERS)
 ext/script/script.o ext/script/digest.o: ext/script/digest.h
 # Without QuickJS it would link with the engine missing: refused
