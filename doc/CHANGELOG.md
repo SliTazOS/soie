@@ -8,6 +8,15 @@ each change are in [DECISIONS.md](DECISIONS.md).
 ## [Unreleased]
 
 ### Added
+- Content Security Policy for scripts (CSP 3): the response's headers
+  and `<meta http-equiv>`, script-src, script-src-elem,
+  script-src-attr, worker-src and their fallbacks, 'self', hosts,
+  schemes, nonces, hashes, 'unsafe-inline', 'unsafe-eval',
+  'unsafe-hashes', 'strict-dynamic'. A script the policy refuses does
+  not run and the console says why; without 'unsafe-eval', eval() and
+  Function() throw an EvalError. `soie_document_csp_headers()` and
+  `soie_csp_allows()` in libsoie. FreshRSS's "unsafe CSP" warning
+  goes (Filature bug #1095).
 - `:target` matches: the host names the document's target with
   `soie_document_set_target()`, the shell does at a load to a URL with
   a fragment, and on a link or `location.hash` to the same page.

@@ -1365,6 +1365,10 @@ static void doc_arrived(struct shell *s, struct job *j)
 			ho.charset = "UTF-8";
 		}
 		s->page.doc = soie_html_parse(src, len, &ho);
+		/* its Content-Security-Policy headers: what its scripts
+		 * may load and run */
+		soie_document_csp_headers(s->page.doc, s->page.url,
+			r->headers);
 		debug_js_start(s);
 		free(html);
 	}

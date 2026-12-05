@@ -165,6 +165,93 @@ static void message(struct sctx *c, int kind, const char *text)
 		c->host->message(c->host->data, kind, text);
 }
 
+/*
+ * Content Security Policy: may the page run this? kind is a
+ * SOIE_CSP_*, url a script fetched (else text, inline code), nonce
+ * its element's. Refused: said on the console, as browsers do. A
+ * worker has no document: no policy (CSP 3 gives it its response's,
+ * not done).
+ */
+static int csp_ok(struct sctx *c, int kind, const char *url,
+	const char *nonce, const char *text, size_t len, int parser,
+	int quiet)
+{
+	static const char *const algs[] = { "SHA-256", "SHA-384", "SHA-512" };
+	static const char *const pre[] = { "sha256-", "sha384-", "sha512-" };
+	static const char b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+		"abcdefghijklmnopqrstuvwxyz0123456789+/";
+	char hbuf[3][100], msg[600];
+	const char *hashes[4], *dir;
+	int want, i, n = 0, ok;
+
+	if (!c->doc || !soie_document_has_csp(c->doc))
+		return 1;
+	want = url ? 0 : soie_csp_hashes(c->doc, kind);
+	for (i = 0; i < 3; i++) {
+		uint8_t d[64];
+		int k, dl;
+		char *o;
+
+		if (!(want & (1 << i)) ||
+		    (dl = digest(algs[i], text ? text : "", text ? len : 0,
+		     d)) < 0)
+			continue;
+		o = hbuf[n] + sprintf(hbuf[n], "%s", pre[i]);
+		for (k = 0; k < dl; k += 3) {
+			unsigned v = (unsigned)d[k] << 16 |
+				(k + 1 < dl ? (unsigned)d[k + 1] << 8 : 0) |
+				(k + 2 < dl ? d[k + 2] : 0);
+
+			*o++ = b64[v >> 18 & 63];
+			*o++ = b64[v >> 12 & 63];
+			*o++ = k + 1 < dl ? b64[v >> 6 & 63] : '=';
+			*o++ = k + 2 < dl ? b64[v & 63] : '=';
+		}
+		*o = 0;
+		hashes[n] = hbuf[n];
+		n++;
+	}
+	hashes[n] = NULL;
+	ok = soie_csp_allows(c->doc, kind, url, nonce, hashes, parser, &dir);
+	if (!ok && !quiet) {
+		snprintf(msg, sizeof(msg), "Refused to %s%s%.400s%s: it "
+			"violates the Content Security Policy directive %s",
+			kind == SOIE_CSP_EVAL ? "evaluate a string as "
+			"JavaScript" : kind == SOIE_CSP_WORKER ?
+			"create a worker" : url ? "load the script" :
+			kind == SOIE_CSP_SCRIPT_ATTR ? "run an inline "
+			"event handler or javascript: URL" :
+			"run an inline script", url ? " '" : "",
+			url ? url : "", url ? "'" : "", dir);
+		message(c, SOIE_MSG_ERROR, msg);
+	}
+	return ok;
+}
+
+/* csp(kind, url, text, quiet): true when the policies allow it (dom.js asks
+ * for handlers, javascript: URLs and eval) */
+static JSValue n_csp(JSContext *js, JSValueConst this, int argc,
+	JSValueConst *argv)
+{
+	struct sctx *c = ctx_of(js);
+	const char *url = NULL, *text = NULL;
+	size_t len = 0;
+	int kind = 0, ok;
+
+	(void)this;
+	if (argc > 0)
+		JS_ToInt32(js, &kind, argv[0]);
+	if (argc > 1 && JS_IsString(argv[1]))
+		url = JS_ToCString(js, argv[1]);
+	if (argc > 2 && JS_IsString(argv[2]))
+		text = JS_ToCStringLen(js, &len, argv[2]);
+	ok = csp_ok(c, kind, url, NULL, text, len, 0,
+		argc > 3 && JS_ToBool(js, argv[3]));
+	JS_FreeCString(js, url);
+	JS_FreeCString(js, text);
+	return JS_NewBool(js, ok);
+}
+
 static void report(struct sctx *c)
 {
 	JSValue e = JS_GetException(c->js), stack;
@@ -3166,8 +3253,9 @@ static JSValue n_worker_new(JSContext *js, JSValueConst this, int argc,
 	/* a worker runs with its page's origin: from its page's origin
 	 * only, or from bytes the page holds (blob:, data:, opaque) */
 	data = !strncasecmp(url, "data:", 5);
-	if (!data && strncasecmp(url, "blob:", 5) &&
-	    !origin_same(c->origin, url)) {
+	if ((!data && strncasecmp(url, "blob:", 5) &&
+	    !origin_same(c->origin, url)) ||
+	    !csp_ok(c, SOIE_CSP_WORKER, url, NULL, NULL, 0, 0, 0)) {
 		JS_FreeCString(js, url);
 		return JS_NewInt32(js, 0);
 	}
@@ -3538,6 +3626,7 @@ static const JSCFunctionListEntry natives[] = {
 	JS_CFUNC_DEF("utf8Encode", 1, n_utf8_encode),
 	JS_CFUNC_DEF("mapModule", 2, n_map_module),
 	JS_CFUNC_DEF("workerNew", 2, n_worker_new),
+	JS_CFUNC_DEF("csp", 4, n_csp),
 	JS_CFUNC_DEF("workerRun", 2, n_worker_run),
 	JS_CFUNC_DEF("workerPost", 2, n_worker_post),
 	JS_CFUNC_DEF("workerStop", 1, n_worker_stop),
@@ -3594,6 +3683,11 @@ static JSModuleDef *mod_load(JSContext *js, const char *name, void *opaque)
 	JSModuleDef *m;
 	char *src;
 
+	/* an import: as a script a script made ('strict-dynamic') */
+	if (!csp_ok(c, SOIE_CSP_SCRIPT_ELEM, name, NULL, NULL, 0, 0, 0)) {
+		JS_ThrowReferenceError(js, "cannot load module %s", name);
+		return NULL;
+	}
 	memset(&rq, 0, sizeof(rq));
 	rq.url = name;
 	rq.first_party = c->url;
@@ -3830,11 +3924,16 @@ static void run(void *ctx, soie_node *el, const char *src, size_t len,
 	const char *url, int module)
 {
 	struct sctx *c = ctx;
-	char *code = malloc(len + 1);
+	char *code;
 	JSValue v;
 
-	(void)el;
-	if (!code)
+	/* an element's own text: inline, by the policies (one fetched
+	 * was checked before its request) */
+	if (el && !soie_element_get_attr(el, "src") &&
+	    !csp_ok(c, SOIE_CSP_SCRIPT_ELEM, NULL,
+		    soie_element_get_attr(el, "nonce"), src, len, 0, 0))
+		return;
+	if (!(code = malloc(len + 1)))
 		abort();
 	memcpy(code, src, len);
 	code[len] = 0;

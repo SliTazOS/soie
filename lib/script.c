@@ -90,7 +90,21 @@ static void fire(struct script *s, soie_node *target, const char *type)
 	s->ext->event(s->ctx, target, &ev);
 }
 
-static void execute(struct script *s, soie_node *el, int module)
+/* A script the document's policies refuse: said on the console */
+static void refused(struct script *s, const char *what, const char *url,
+	const char *dir)
+{
+	char msg[600];
+
+	if (!s->host.message)
+		return;
+	snprintf(msg, sizeof(msg), "Refused to %s%s%.400s%s: it violates "
+		"the Content Security Policy directive %s", what,
+		url ? " '" : "", url ? url : "", url ? "'" : "", dir);
+	s->host.message(s->host.data, SOIE_MSG_ERROR, msg);
+}
+
+static void execute(struct script *s, soie_node *el, int module, int parser)
 {
 	const char *src = soie_element_get_attr(el, "src");
 	soie_node *prev = s->current;
@@ -103,8 +117,17 @@ static void execute(struct script *s, soie_node *el, int module)
 		soie_response res;
 		char *base = document_base(el->doc, s->url);
 		char *url = soie_url_resolve(base, src);
+		const char *dir;
 
 		free(base);
+		if (url && !soie_csp_allows(el->doc, SOIE_CSP_SCRIPT_ELEM, url,
+		    soie_element_get_attr(el, "nonce"), NULL, parser, &dir)) {
+			refused(s, "load the script", url, dir);
+			fire(s, el, "error");
+			free(url);
+			s->current = prev;
+			return;
+		}
 		memset(&rq, 0, sizeof(rq));
 		rq.url = url;
 		rq.first_party = s->url;
@@ -166,8 +189,36 @@ static int prepare(struct script *s, soie_node *el, int parser)
 		s->later[s->nlater++] = el;
 		return 1;
 	}
-	execute(s, el, kind == 2);
+	execute(s, el, kind == 2, parser);
 	return 1;
+}
+
+/* The <meta http-equiv=content-security-policy> of the head: policies
+ * of the document too (CSP 3, 3.3) */
+static void meta_csp(soie_node *doc, const char *url)
+{
+	soie_node *head = NULL, *n, *h = soie_document_element(doc);
+	const char *e, *c;
+
+	for (n = h ? h->first : NULL; n && !head; n = n->next)
+		if (n->type == SOIE_ELEMENT && n->ns == SOIE_NS_HTML &&
+		    !strcmp(n->name, "head"))
+			head = n;
+	for (n = head ? head->first : NULL; n; ) {
+		if (n->type == SOIE_ELEMENT && n->ns == SOIE_NS_HTML &&
+		    !strcmp(n->name, "meta") &&
+		    (e = soie_element_get_attr(n, "http-equiv")) &&
+		    !strcasecmp(e, "content-security-policy") &&
+		    (c = soie_element_get_attr(n, "content")))
+			soie_document_add_csp(doc, url, c, 1);
+		if (n->first) {
+			n = n->first;
+			continue;
+		}
+		while (n && n != head && !n->next)
+			n = n->parent;
+		n = n && n != head ? n->next : NULL;
+	}
 }
 
 int soie_script_start(soie_node *doc, const char *url,
@@ -189,6 +240,8 @@ int soie_script_start(soie_node *doc, const char *url,
 	s->host = *host;
 	s->url = xstrndup(url ? url : "about:blank",
 		strlen(url ? url : "about:blank"));
+	/* before the context: it locks eval by the policies */
+	meta_csp(doc, s->url);
 	s->ctx = e->start(e->base.data, doc, s->url, &s->host);
 	if (!s->ctx) {
 		free(s->url);
@@ -223,7 +276,7 @@ int soie_script_start(soie_node *doc, const char *url,
 	if (doc->u.doc->script == s)
 		fire(s, doc, "readystatechange");
 	for (i = 0; i < s->nlater && doc->u.doc->script == s; i++)
-		execute(s, s->later[i], script_kind(s->later[i]) == 2);
+		execute(s, s->later[i], script_kind(s->later[i]) == 2, 1);
 	free(s->later);
 	s->later = NULL;
 	s->nlater = s->caplater = 0;

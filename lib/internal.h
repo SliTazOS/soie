@@ -54,6 +54,7 @@ struct layout;
 struct images;
 struct script;
 struct media;
+struct csp;
 
 /* What a document has besides its nodes */
 struct docinfo {
@@ -75,6 +76,7 @@ struct docinfo {
 	struct soie_node **dirty;
 	int ndirty, capdirty, restyle_all;
 	struct script *script;	/* soie_script_start() */
+	struct csp *csp;	/* its Content Security Policies (csp.c) */
 	struct media *media;	/* audio and video players */
 	int lay_w, lay_h;
 	int anims;		/* elements with anim set */
@@ -294,5 +296,8 @@ const char *charset_sniff(const unsigned char *s, size_t len,
 	const char *hint, size_t *bom);
 void charset_decode(const char *charset, const unsigned char *s,
 	size_t len, struct buf *out);
+
+/* csp.c */
+void csp_free(struct csp *c);
 
 #endif

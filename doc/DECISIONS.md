@@ -3021,6 +3021,55 @@ check it fails then):
   with * (still refused), as Firefox does. Known, as before: the
   redirected request may still carry the target's cookies.
 
+### Content Security Policy
+
+Soie ran every script whatever the page's Content-Security-Policy
+said: an XSS a site's policy stops in other browsers ran in it.
+FreshRSS says so to its admins ("The CSP header in use is unsafe",
+Filature bug #1095): it calls Function() and expects the policy to
+make it throw. CSP 3 is now applied to scripts, strictly, as Firefox
+and Chrome do: a page whose policy is wrong breaks as it does there.
+
+- lib/csp.c parses the policies and answers one question,
+  soie_csp_allows(): may this script (a URL, or inline code with its
+  nonce and digests) run? The directives are script-src,
+  script-src-elem, script-src-attr and worker-src with their
+  fallbacks (child-src, default-src); the sources 'self' (and its
+  https upgrade), hosts with wildcards, ports and paths, schemes, *
+  (network schemes, not data: or blob:), 'none', nonces, sha256,
+  sha384 and sha512 hashes (base64 or base64url), 'unsafe-inline'
+  (dropped beside a nonce, a hash or 'strict-dynamic'),
+  'unsafe-eval', 'unsafe-hashes' (a handler's hash) and
+  'strict-dynamic' (a script a script made runs, the parser's need a
+  nonce or a hash). Every policy must allow; a comma separates
+  policies in a header, not in a <meta>.
+- The host gives the response's headers
+  (soie_document_csp_headers()) before the scripts start;
+  soie_script_start() adds the head's <meta http-equiv> policies, so
+  file pages and tests have them too. lib/script.c checks a <script
+  src> before its request (blocked: an error event); the script
+  extension checks the rest, where the code is: an element's text
+  (its digests made in C, digest.c was there for crypto.subtle),
+  handlers and javascript: URLs, string timers, imports (as scripts a
+  script made) and new Worker().
+- eval: QuickJS has no hook, and the context is made before the page
+  runs. Without 'unsafe-eval', dom.js replaces eval, Function and the
+  constructors of async and generator functions (on their prototypes
+  too) by functions that throw an EvalError; it kept the engine's for
+  itself. instanceof Function holds, eval of a non-string returns it.
+  A patch of QuickJS would be tighter, but Soie builds with an
+  unpatched quickjs-dev too.
+- A refusal is said on the console, as browsers do ("Refused to run
+  an inline script: it violates the Content Security Policy directive
+  script-src"). No securitypolicyviolation event, no report-uri.
+- Not done: Content-Security-Policy-Report-Only (ignored, not
+  applied), the directives that are not about scripts (connect-src,
+  img-src, style-src...), a worker's own policy (a worker runs
+  without one), the hash of an external script (integrity), redirects
+  (a path is matched on the first URL). Checked on GitHub, Reddit
+  (nonces), Mastodon, GitLab, DuckDuckGo, Le Monde and Hacker News:
+  nothing refused, same pages.
+
 ## Speed
 
 An audit of where the time goes (October 2026, 12 sites copied

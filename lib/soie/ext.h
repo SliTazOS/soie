@@ -294,6 +294,48 @@ int soie_script_tick(soie_node *doc);
 void soie_script_stop(soie_node *doc);
 
 /*
+ * Content Security Policy (CSP 3), for scripts: script-src,
+ * script-src-elem, script-src-attr, worker-src, their fallbacks
+ * (child-src, default-src), 'self', hosts and schemes, nonces,
+ * hashes, 'unsafe-inline', 'unsafe-eval', 'unsafe-hashes' and
+ * 'strict-dynamic'. Every policy must allow. Report-Only policies,
+ * reports and the other directives are not done.
+ *
+ * The host gives the response's headers before soie_script_start():
+ * their Content-Security-Policy lines are the document's policies, url
+ * its address ('self'). soie_script_start() adds the <meta http-equiv>
+ * ones and checks <script> elements; the script extension checks
+ * inline code, handlers, eval, modules and workers.
+ */
+void soie_document_csp_headers(soie_node *doc, const char *url,
+	const char *headers);
+/* One header's value (policies by commas), or meta: one policy */
+void soie_document_add_csp(soie_node *doc, const char *url,
+	const char *policy, int meta);
+int soie_document_has_csp(const soie_node *doc);
+
+enum {
+	SOIE_CSP_SCRIPT_ELEM,	/* <script>, its src or its text; modules */
+	SOIE_CSP_SCRIPT_ATTR,	/* onclick="...", javascript: URLs */
+	SOIE_CSP_WORKER,	/* new Worker(url) */
+	SOIE_CSP_EVAL		/* eval(), Function(), setTimeout(string) */
+};
+#define SOIE_CSP_SHA256 1
+#define SOIE_CSP_SHA384 2
+#define SOIE_CSP_SHA512 4
+/* 1 when every policy allows: a script fetched from url (else inline
+ * code), with the element's nonce, the digests of its text the caller
+ * made ("sha256-<base64>"..., NULL ended, those soie_csp_hashes()
+ * asks for), parser 1 for a script of the parser (not one a script
+ * made: 'strict-dynamic'). 0 blocked: *directive (if not NULL) names
+ * the directive that refused. */
+int soie_csp_allows(const soie_node *doc, int what, const char *url,
+	const char *nonce, const char *const *hashes, int parser,
+	const char **directive);
+/* The digests the policies name for what: SOIE_CSP_SHA* bits */
+int soie_csp_hashes(const soie_node *doc, int what);
+
+/*
  * Audio and video. The engine opens a player for a <video> or <audio>
  * element when it is first played, paints its frames, and draws
  * simple controls; the extension demuxes, decodes and plays the

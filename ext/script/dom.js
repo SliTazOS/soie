@@ -11,6 +11,8 @@
 'use strict';
 const g = globalThis;
 delete g.__soie;
+/* the engine's own: CSP may take the page's away (lockEval()) */
+const evalNative = g.eval, FunctionNative = g.Function;
 
 /* Soie node types and namespaces, and the DOM's */
 const S_DOC = 1, S_FRAG = 2, S_DOCTYPE = 3, S_EL = 4, S_TEXT = 5, S_COMMENT = 6;
@@ -408,11 +410,13 @@ function handlerOf(target, type) {
 	if (cache[type] && cache[type].src === src)
 		return cache[type].fn;
 	let fn = null;
-	try {
-		fn = new Function('event', src);
-	} catch (e) {
-		report(e);
-	}
+	/* an inline handler: by the page's CSP (script-src-attr) */
+	if (api.csp(1, null, src))
+		try {
+			fn = new FunctionNative('event', src);
+		} catch (e) {
+			report(e);
+		}
 	cache[type] = { src, fn };
 	return fn;
 }
@@ -773,13 +777,16 @@ function activation(el, host) {
 			/* a javascript: link runs here on the user's click
 			 * too: the host follows no such address */
 			const h = n.getAttribute('href');
-			if (/^\s*javascript:/i.test(h))
-				try {
-					(0, eval)(decodeURIComponent(
-						h.replace(/^\s*javascript:/i, '')));
-				} catch (e) {
-					report(e);
-				}
+			if (/^\s*javascript:/i.test(h)) {
+				if (api.csp(1, null, h))
+					try {
+						(0, evalNative)(
+							decodeURIComponent(h.replace(
+							/^\s*javascript:/i, '')));
+					} catch (e) {
+						report(e);
+					}
+			}
 			else if (saveLink(n))
 				return true;
 			else if (!host)
@@ -887,7 +894,8 @@ api.tick = function () {
 			if (typeof t.fn === 'function')
 				t.fn.apply(g, t.args);
 			else
-				(0, eval)(String(t.fn));
+				api.csp(3, null, null) &&
+					(0, evalNative)(String(t.fn));
 		} catch (e) {
 			report(e);
 		}
@@ -7642,9 +7650,49 @@ g.Audio = function Audio(src) {
 g.Audio.prototype = HTMLAudioElement.prototype;
 nativeLook();
 
+/*
+ * CSP without 'unsafe-eval': eval(), Function() and the constructors
+ * of async and generator functions throw an EvalError, as in
+ * browsers (QuickJS has no hook: the page's are replaced, the engine
+ * keeps its own). instanceof Function still holds.
+ */
+function lockEval() {
+	const refuse = () => {
+		api.csp(3, null, null);	/* said on the console */
+		throw new EvalError('Refused to evaluate a string as ' +
+			'JavaScript: \'unsafe-eval\' is not allowed by the ' +
+			'Content Security Policy');
+	};
+	const lock = (F) => {
+		const f = function () { refuse(); };
+		Object.defineProperty(f, 'name', { value: F.name });
+		Object.defineProperty(f, 'length', { value: 1 });
+		f.prototype = F.prototype;
+		Object.defineProperty(F.prototype, 'constructor', { value: f,
+			writable: true, configurable: true });
+		return f;
+	};
+	/* 'eval' names no function in strict code: named after */
+	const ev = function (x) {
+		if (typeof x !== 'string')
+			return x;
+		refuse();
+	};
+	Object.defineProperty(ev, 'name', { value: 'eval' });
+	Object.defineProperty(g, 'eval', { value: ev, writable: true,
+		configurable: true });
+	Object.defineProperty(g, 'Function', { value: lock(FunctionNative),
+		writable: true, configurable: true });
+	lock(Object.getPrototypeOf(async function () {}).constructor);
+	lock(Object.getPrototypeOf(function* () {}).constructor);
+	lock(Object.getPrototypeOf(async function* () {}).constructor);
+}
+
 /* The document object: the wrapper C made for the document node */
 api.setDocument = function (d) {
 	document = d;
+	if (!api.csp(3, null, null, true))
+		lockEval();
 	Object.defineProperty(g, 'document', { value: d, writable: false,
 		configurable: true, enumerable: true });
 	/* import maps: "imports" only, no scopes */

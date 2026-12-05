@@ -575,6 +575,101 @@ static void test_target(void)
 	soie_node_free(doc);
 }
 
+/* Content Security Policy: sources, keywords, fallbacks, policies */
+static void test_csp(void)
+{
+	static const char *const h256[] = { "sha256-AbC+/=", NULL };
+	soie_node *doc = soie_html_parse("<p>", 3, NULL);
+	const char *d;
+	soie_node *d2;
+
+#define URL(w, u, nonce, parser) soie_csp_allows(doc, w, u, nonce, NULL, \
+	parser, &d)
+	CHECK(!soie_document_has_csp(doc));
+	CHECK(URL(SOIE_CSP_SCRIPT_ELEM, "https://evil.org/x.js", NULL, 1));
+	CHECK(soie_csp_allows(doc, SOIE_CSP_EVAL, NULL, NULL, NULL, 0, &d));
+
+	soie_document_csp_headers(doc, "https://a.org/p/page.html",
+		"content-type: text/html\r\n"
+		"content-security-policy: default-src 'self'; script-src "
+		"'self' https://cdn.org/lib/ *.b.org:8080 data: 'nonce-n1'"
+		"\r\nx: y\r\n");
+	CHECK(soie_document_has_csp(doc));
+	/* 'self', an upgrade, not another port */
+	CHECK(URL(SOIE_CSP_SCRIPT_ELEM, "https://a.org/x.js", NULL, 1));
+	CHECK(!URL(SOIE_CSP_SCRIPT_ELEM, "https://a.org:444/x.js", NULL, 1));
+	CHECK(!URL(SOIE_CSP_SCRIPT_ELEM, "https://evil.org/x.js", NULL, 1));
+	CHECK(d && !strcmp(d, "script-src"));
+	/* a path prefix */
+	CHECK(URL(SOIE_CSP_SCRIPT_ELEM, "https://cdn.org/lib/a/b.js", NULL, 1));
+	CHECK(!URL(SOIE_CSP_SCRIPT_ELEM, "https://cdn.org/other.js", NULL, 1));
+	CHECK(!URL(SOIE_CSP_SCRIPT_ELEM, "http://cdn.org/lib/a.js?x", NULL, 1));
+	/* wildcard host, its port; not the bare domain */
+	CHECK(URL(SOIE_CSP_SCRIPT_ELEM, "https://x.b.org:8080/s.js", NULL, 1));
+	CHECK(!URL(SOIE_CSP_SCRIPT_ELEM, "https://x.b.org/s.js", NULL, 1));
+	CHECK(!URL(SOIE_CSP_SCRIPT_ELEM, "https://b.org:8080/s.js", NULL, 1));
+	/* a scheme; blob: is not 'self' */
+	CHECK(URL(SOIE_CSP_SCRIPT_ELEM, "data:text/javascript,1", NULL, 1));
+	CHECK(!URL(SOIE_CSP_SCRIPT_ELEM, "blob:https://a.org/1-2", NULL, 1));
+	/* a nonce lets any URL in, and blocks unsafe inline */
+	CHECK(URL(SOIE_CSP_SCRIPT_ELEM, "https://evil.org/x.js", "n1", 1));
+	CHECK(!URL(SOIE_CSP_SCRIPT_ELEM, "https://evil.org/x.js", "n2", 1));
+	CHECK(soie_csp_allows(doc, SOIE_CSP_SCRIPT_ELEM, NULL, "n1", NULL, 1,
+		&d));
+	CHECK(!soie_csp_allows(doc, SOIE_CSP_SCRIPT_ELEM, NULL, NULL, NULL, 1,
+		&d));
+	CHECK(!soie_csp_allows(doc, SOIE_CSP_SCRIPT_ATTR, NULL, "n1", NULL, 0,
+		&d));
+	CHECK(!soie_csp_allows(doc, SOIE_CSP_EVAL, NULL, NULL, NULL, 0, &d));
+	/* worker-src falls back to script-src */
+	CHECK(URL(SOIE_CSP_WORKER, "https://a.org/w.js", NULL, 0));
+	CHECK(!URL(SOIE_CSP_WORKER, "https://evil.org/w.js", NULL, 0));
+	soie_node_free(doc);
+
+	/* 'unsafe-inline' and 'unsafe-eval'; a second policy must agree */
+	doc = soie_html_parse("<p>", 3, NULL);
+	soie_document_add_csp(doc, "http://a.org/", "script-src "
+		"'unsafe-inline' 'unsafe-eval' *, object-src 'none'", 0);
+	CHECK(soie_csp_allows(doc, SOIE_CSP_SCRIPT_ELEM, NULL, NULL, NULL, 1,
+		&d));
+	CHECK(soie_csp_allows(doc, SOIE_CSP_SCRIPT_ATTR, NULL, NULL, NULL, 0,
+		&d));
+	CHECK(soie_csp_allows(doc, SOIE_CSP_EVAL, NULL, NULL, NULL, 0, &d));
+	CHECK(URL(SOIE_CSP_SCRIPT_ELEM, "https://any.org/x.js", NULL, 1));
+	CHECK(!URL(SOIE_CSP_SCRIPT_ELEM, "data:,1", NULL, 1));
+	soie_document_add_csp(doc, "http://a.org/", "script-src 'self' "
+		"'sha256-AbC-_' 'strict-dynamic'; script-src https://x", 1);
+	CHECK(soie_csp_hashes(doc, SOIE_CSP_SCRIPT_ELEM) == SOIE_CSP_SHA256);
+	/* the hash, base64url against base64; 'unsafe-inline' off */
+	CHECK(soie_csp_allows(doc, SOIE_CSP_SCRIPT_ELEM, NULL, NULL, h256, 1,
+		&d));
+	CHECK(!soie_csp_allows(doc, SOIE_CSP_SCRIPT_ELEM, NULL, NULL, NULL, 1,
+		&d));
+	/* an attribute's hash needs 'unsafe-hashes' */
+	CHECK(!soie_csp_allows(doc, SOIE_CSP_SCRIPT_ATTR, NULL, NULL, h256, 0,
+		&d));
+	CHECK(!soie_csp_allows(doc, SOIE_CSP_EVAL, NULL, NULL, NULL, 0, &d));
+	/* 'strict-dynamic': what a script made, not the parser's */
+	CHECK(URL(SOIE_CSP_SCRIPT_ELEM, "https://any.org/x.js", NULL, 0));
+	CHECK(!URL(SOIE_CSP_SCRIPT_ELEM, "http://a.org/x.js", NULL, 1));
+	soie_node_free(doc);
+
+	/* 'none', no directive for scripts, names in capitals */
+	doc = soie_html_parse("<p>", 3, NULL);
+	soie_document_add_csp(doc, "https://a.org/", "img-src 'none'", 0);
+	CHECK(URL(SOIE_CSP_SCRIPT_ELEM, "https://evil.org/x.js", NULL, 1));
+	soie_document_add_csp(doc, "https://a.org/", "Script-Src 'NONE'", 0);
+	CHECK(!URL(SOIE_CSP_SCRIPT_ELEM, "https://a.org/x.js", NULL, 1));
+	CHECK(!soie_csp_allows(doc, SOIE_CSP_SCRIPT_ELEM, NULL, NULL, NULL, 1,
+		&d));
+	soie_node_free(doc);
+	/* a document's policies go with it */
+	d2 = soie_html_parse("<p>", 3, NULL);
+	CHECK(!soie_document_has_csp(d2));
+	soie_node_free(d2);
+#undef URL
+}
+
 /* A resize skips the cascade when no computed value has viewport
  * units; units met later, by a restyle of what a script changed, count
  * as well. */
@@ -992,6 +1087,7 @@ int main(void)
 	test_style_api();
 	test_resize();
 	test_target();
+	test_csp();
 	test_resize_late_vw();
 	test_bad_calc();
 	test_script_api();

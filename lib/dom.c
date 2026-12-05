@@ -1163,6 +1163,7 @@ static void node_free_one(soie_node *n)
 		while (n->u.doc->all)
 			node_free_one(n->u.doc->all);
 		free(n->u.doc->states);
+		csp_free(n->u.doc->csp);
 		break;
 	default:
 		break;
