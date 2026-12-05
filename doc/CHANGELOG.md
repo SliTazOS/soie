@@ -7,7 +7,11 @@ each change are in [DECISIONS.md](DECISIONS.md).
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-05
+
 ### Added
+- User manuals in English, French, Portuguese, Brazilian Portuguese
+  and Turkish (`doc/soie.*.html`).
 - Content Security Policy for scripts (CSP 3): the response's headers
   and `<meta http-equiv>`, script-src, script-src-elem,
   script-src-attr, worker-src and their fallbacks, 'self', hosts,
@@ -22,7 +26,17 @@ each change are in [DECISIONS.md](DECISIONS.md).
   a fragment, and on a link or `location.hash` to the same page.
   FreshRSS's menus open (Filature bug #1095).
 
+### Changed
+- Faster loads and paints: dom.js is compiled to QuickJS bytecode at
+  build time (no parse per page and worker), text is shaped once for
+  layout and paint, CSS property names are found by hash, the UA style
+  sheet is parsed once, var() and raw values are not parsed again at
+  each use, and the paint loops write whole pixels.
+- wsoie's menu entry is hidden in Cocon (LXTaz's new name), as it was
+  in LXTaz.
+
 ### Fixed
+- Turkish translation.
 - A click that hides an overlay at the press no longer sends its
   mouseup to what was under it: a release where the press was goes to
   the press' target. Closing a FreshRSS menu opened the article
@@ -656,6 +670,7 @@ each change are in [DECISIONS.md](DECISIONS.md).
 - Browsers: xsoie (X11), wsoie (Wayland), SoieView (GTK 3 widget).
 - soie-render, a headless renderer for tests and screenshots.
 
+[0.1.12]: https://hg.slitaz.org/soie/rev/0.1.12
 [0.1.11]: https://hg.slitaz.org/soie/rev/0.1.11
 [0.1.10]: https://hg.slitaz.org/soie/rev/0.1.10
 [0.1.9]: https://hg.slitaz.org/soie/rev/0.1.9

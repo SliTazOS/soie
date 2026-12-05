@@ -1,6 +1,6 @@
 # Soie - lightweight HTML rendering engine
 
-VERSION = 0.1.11
+VERSION = 0.1.12
 SOVERSION = 0
 PREFIX ?= /usr
 DESTDIR ?=

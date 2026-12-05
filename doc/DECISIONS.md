@@ -3756,17 +3756,29 @@ compiled alone.
   soie_element_scroll(), soie_element_scroll_info(),
   soie_layout_scrolls(), soie_scroll_wheel(). WPT grid subset 51 ->
   53 %, flexbox 66 % unchanged; soie and xsoie packages 825 KB.
+- 0.1.12 (2026-12-05): Content Security Policy for scripts (CSP 3,
+  strict), :target, the speed work of the ARGON audit (dom.js
+  bytecode, text shaped once, CSS lookups and values), user manuals
+  in five languages, and fixes (a release sent to the press' target:
+  FreshRSS's menus, Filature bug 1095). Same soname and extension ABI
+  0.3; public functions added: soie_document_set_target(),
+  soie_document_target() (soie/dom.h), soie_document_csp_headers(),
+  soie_document_add_csp(), soie_document_has_csp(), soie_csp_allows(),
+  soie_csp_hashes() (soie/ext.h). WPT flexbox 66 % and grid 53 %
+  unchanged; soie and xsoie packages 880 KB.
 - The site's figures are rounded so that they stay true across
   releases: "under 50,000 lines of code" (tools/loc.sh: 45,503 in
   0.1.2, 47,548 in 0.1.3, 51,661 in 0.1.4, 53,444 in 0.1.5, 54,517
-  in 0.1.6, 54,709 in 0.1.7, 55,353 in 0.1.8, 56,887 in 0.1.9, 57,021 in 0.1.10, 58,700 in 0.1.11: "under 50,000" became
+  in 0.1.6, 54,709 in 0.1.7, 55,353 in 0.1.8, 56,887 in 0.1.9, 57,021 in 0.1.10, 58,700 in 0.1.11, 59,749 in 0.1.12: "under 50,000" became
   "under 55,000", then "under 60,000";
   "about 45,000" was out of date one release later). At each release, check them all the
   same: tools/loc.sh, the WPT percentages (tests/wpt/run.sh; the site
   said 44 and 23 % until 0.1.3, when they were 62 and 46), the
   download size (soie and xsoie packages: 725 KB in 0.1.3, 773 KB in
   0.1.5, 787 KB in 0.1.8: "700 KB" became "under 800 KB"; the pixel
-  loops at -O2 add some 25 KB in 0.1.9: "under 850 KB"), then
+  loops at -O2 add some 25 KB in 0.1.9: "under 850 KB"; 880 KB in
+  0.1.12, dom.js shipped as bytecode, which packs worse than its
+  text: "under 900 KB"), then
   tools/releases-atom.sh.
 
 ## Build

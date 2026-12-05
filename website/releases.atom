@@ -4,8 +4,15 @@
 	<link href="https://soie.slitaz.org/"/>
 	<link rel="self" href="https://soie.slitaz.org/releases.atom"/>
 	<id>https://soie.slitaz.org/releases.atom</id>
-	<updated>2026-11-30T00:00:00Z</updated>
+	<updated>2026-12-05T00:00:00Z</updated>
 	<author><name>Christophe Lincoln</name></author>
+	<entry>
+		<title>Soie 0.1.12</title>
+		<link href="https://hg.slitaz.org/soie/rev/0.1.12"/>
+		<id>https://soie.slitaz.org/releases/0.1.12</id>
+		<updated>2026-12-05T00:00:00Z</updated>
+		<content type="html">&lt;h3&gt;Added&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;User manuals in English, French, Portuguese, Brazilian Portuguese and Turkish (&lt;code&gt;doc/soie.*.html&lt;/code&gt;).&lt;/li&gt;&lt;li&gt;Content Security Policy for scripts (CSP 3): the response's headers and &lt;code&gt;&amp;lt;meta http-equiv&amp;gt;&lt;/code&gt;, script-src, script-src-elem, script-src-attr, worker-src and their fallbacks, 'self', hosts, schemes, nonces, hashes, 'unsafe-inline', 'unsafe-eval', 'unsafe-hashes', 'strict-dynamic'. A script the policy refuses does not run and the console says why; without 'unsafe-eval', eval() and Function() throw an EvalError. &lt;code&gt;soie_document_csp_headers()&lt;/code&gt; and &lt;code&gt;soie_csp_allows()&lt;/code&gt; in libsoie. FreshRSS's "unsafe CSP" warning goes (Filature bug #1095).&lt;/li&gt;&lt;li&gt;&lt;code&gt;:target&lt;/code&gt; matches: the host names the document's target with &lt;code&gt;soie_document_set_target()&lt;/code&gt;, the shell does at a load to a URL with a fragment, and on a link or &lt;code&gt;location.hash&lt;/code&gt; to the same page. FreshRSS's menus open (Filature bug #1095).&lt;/li&gt;&lt;/ul&gt;&lt;h3&gt;Changed&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;Faster loads and paints: dom.js is compiled to QuickJS bytecode at build time (no parse per page and worker), text is shaped once for layout and paint, CSS property names are found by hash, the UA style sheet is parsed once, var() and raw values are not parsed again at each use, and the paint loops write whole pixels.&lt;/li&gt;&lt;li&gt;wsoie's menu entry is hidden in Cocon (LXTaz's new name), as it was in LXTaz.&lt;/li&gt;&lt;/ul&gt;&lt;h3&gt;Fixed&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;Turkish translation.&lt;/li&gt;&lt;li&gt;A click that hides an overlay at the press no longer sends its mouseup to what was under it: a release where the press was goes to the press' target. Closing a FreshRSS menu opened the article under it.&lt;/li&gt;&lt;/ul&gt;</content>
+	</entry>
 	<entry>
 		<title>Soie 0.1.11</title>
 		<link href="https://hg.slitaz.org/soie/rev/0.1.11"/>
