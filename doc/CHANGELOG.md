@@ -7,6 +7,18 @@ each change are in [DECISIONS.md](DECISIONS.md).
 
 ## [Unreleased]
 
+### Added
+- `:target` matches: the host names the document's target with
+  `soie_document_set_target()`, the shell does at a load to a URL with
+  a fragment, and on a link or `location.hash` to the same page.
+  FreshRSS's menus open (Filature bug #1095).
+
+### Fixed
+- A click that hides an overlay at the press no longer sends its
+  mouseup to what was under it: a release where the press was goes to
+  the press' target. Closing a FreshRSS menu opened the article
+  under it.
+
 ## [0.1.11] - 2026-11-30
 
 ### Added

@@ -639,6 +639,31 @@ void soie_element_set_states(soie_node *el, const char *names)
 	style_changed(el, CH_ATTR);
 }
 
+void soie_document_set_target(soie_node *doc, soie_node *el)
+{
+	struct docinfo *d;
+	soie_node *old;
+
+	if (!doc || doc->type != SOIE_DOCUMENT)
+		return;
+	d = doc->u.doc;
+	if (el && (el->type != SOIE_ELEMENT || el->doc != doc))
+		el = NULL;
+	if ((old = d->target) == el)
+		return;
+	d->target = el;
+	d->gen++;
+	if (old)
+		style_changed(old, CH_ATTR);
+	if (el)
+		style_changed(el, CH_ATTR);
+}
+
+soie_node *soie_document_target(const soie_node *doc)
+{
+	return doc && doc->type == SOIE_DOCUMENT ? doc->u.doc->target : NULL;
+}
+
 soie_node *soie_assigned_slot(const soie_node *n)
 {
 	return n->doc->u.doc->shadows ? slot_of(n) : NULL;
@@ -916,6 +941,8 @@ static void move_one(soie_node *n, soie_node *from, soie_node *to)
 		n->u.el.style = n->u.el.before = n->u.el.after = NULL;
 		if (from->u.doc->focus == n)
 			from->u.doc->focus = NULL;
+		if (from->u.doc->target == n)
+			from->u.doc->target = NULL;
 	}
 	if (n->aprev)
 		n->aprev->anext = n->anext;
@@ -1080,6 +1107,8 @@ static void node_free_one(soie_node *n)
 		style_forget(n);
 	if (n->states)
 		states_drop(n);
+	if (n->doc != n && n->doc->u.doc->target == n)
+		n->doc->u.doc->target = NULL;
 	switch (n->type) {
 	case SOIE_ELEMENT:
 		for (i = 0; i < n->u.el.nattrs; i++) {

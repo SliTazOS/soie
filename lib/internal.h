@@ -63,6 +63,7 @@ struct docinfo {
 	struct layout *layout;
 	struct images *images;
 	struct soie_node *focus;	/* form control */
+	struct soie_node *target;	/* :target, soie_document_set_target() */
 	int caret;
 	int anchor;	/* the selection's other end in it, caret: none */
 	struct soie_node *all;	/* anext list */

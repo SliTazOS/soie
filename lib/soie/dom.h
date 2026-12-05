@@ -111,6 +111,12 @@ void soie_element_set_defined(soie_node *el);
 /* The custom states of el (ElementInternals.states), space separated,
  * NULL or "" for none: :state(x) matches el while x is among them */
 void soie_element_set_states(soie_node *el, const char *names);
+/* The document's target (HTML 7.4.6.4, the indicated part): the element
+ * the URL's fragment names, NULL for none. :target matches it. The host
+ * sets it when it goes to a fragment; it is cleared when el leaves the
+ * document. */
+void soie_document_set_target(soie_node *doc, soie_node *el);
+soie_node *soie_document_target(const soie_node *doc);
 
 /* Text and comments. Data may contain NUL bytes, hence the length. */
 soie_node *soie_text_new(soie_node *doc, const char *s, size_t len);

@@ -34,7 +34,7 @@ static const struct {
 	{ "playing", PC_FALSE }, { "popover-open", PC_FALSE },
 	{ "read-only", PC_READ_ONLY }, { "read-write", PC_READ_WRITE },
 	{ "required", PC_REQUIRED }, { "root", PC_ROOT },
-	{ "scope", PC_ROOT }, { "target", PC_FALSE },
+	{ "scope", PC_ROOT }, { "target", PC_TARGET },
 	{ "target-within", PC_FALSE }, { "user-invalid", PC_FALSE },
 	{ "user-valid", PC_FALSE }, { "valid", PC_VALID },
 	{ "visited", PC_VISITED },
@@ -1230,6 +1230,8 @@ static int match_pseudo(const struct simple *s, const soie_node *el)
 			!strchr(el->name, '-');
 	case PC_STATE:
 		return el->states && word_in(element_states(el), s->value, 0);
+	case PC_TARGET:
+		return el->doc->u.doc->target == el;
 	case PC_TRUE:
 		return 1;
 	case PC_VALID:
@@ -1371,8 +1373,8 @@ static int pseudo_reads(int pc, const char *name)
 
 	if (pc >= PC_ROOT && pc <= PC_NTH_LAST_OF_TYPE)
 		return 0;	/* positions, not attributes */
-	if (pc == PC_TRUE || pc == PC_FALSE)
-		return 0;
+	if (pc == PC_TRUE || pc == PC_FALSE || pc == PC_TARGET)
+		return 0;	/* PC_TARGET: set by the host, not read */
 	if (strlen(name) > sizeof(w) - 3)
 		return 1;
 	snprintf(w, sizeof(w), " %s ", name);

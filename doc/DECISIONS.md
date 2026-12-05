@@ -435,7 +435,16 @@ reversed, edit the entry and say why; do not leave stale rules here.
   HTML parsing, shadow DOM); `::part()` parses but never matches:
   Tailwind 4 puts its theme on `:root, :host`, and an unknown
   pseudo-class would drop the whole rule. Dynamic states (`:hover`, `:focus`...)
-  never match until the browser feeds element states in.
+  never match until the browser feeds element states in. `:target`
+  does: the host names the document's target
+  (`soie_document_set_target()`) when it goes to a fragment, at the
+  load and on a link or `location.hash` to the same page; the target
+  and the elements its sibling combinators reach are restyled, as for
+  an attribute. FreshRSS opens its menus with pure CSS
+  (`.dropdown-target:target ~ .dropdown-menu`): with `:target` always
+  false none opened (Filature bug #1095). The target is the element
+  of the document's tree the fragment names (id, then `<a name>`), not
+  percent-decoded; `:target-within` still never matches.
 - Media queries level 4 with range syntax and three-valued logic.
   The environment is a 1024x768 light screen unless the host says
   otherwise; `hover: hover`, `pointer: fine`, resolution 1dppx.
@@ -2474,6 +2483,14 @@ on the same frozen DOM.
   would move every default action (links, boxes, submit, lists) in
   three fronts, and decide when a drag is not a click; to do when a
   page needs it. A cancelled mousedown starts no text selection.
+  A release where the press was goes to the press' target, if it is
+  still in the page: the click's default action ran at the press and
+  may have hidden what was under the pointer. FreshRSS closes a menu
+  with a full-window `#close` link over the page: the mouseup then
+  fell on the article under it, which FreshRSS opened. That gives
+  mousedown, click, mouseup the browsers' target without moving the
+  click; the target is found again by a walk of the page's tree,
+  never read before (a script may have freed it).
 - Timers, requestAnimationFrame (16 ms) and the like live in JS; the
   host asks `soie_script_tick()` for the delay to the next one and
   waits on its event loop meanwhile. Promise jobs run after every

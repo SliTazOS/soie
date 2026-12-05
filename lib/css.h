@@ -188,6 +188,7 @@ enum {
 	PC_PLACEHOLDER_SHOWN, PC_OPEN, PC_DEFINED, PC_VALID,
 	PC_HOST, PC_HOST_CONTEXT,	/* :host, :host(S), :host-context(S) */
 	PC_STATE,	/* :state(x), :--x: ElementInternals' states */
+	PC_TARGET,	/* the document's target: the URL's fragment */
 	PC_TRUE,	/* always matches: :scope... handled as root */
 	PC_FALSE	/* states the engine does not have yet */
 };

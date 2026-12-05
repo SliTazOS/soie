@@ -173,6 +173,11 @@ struct shell {
 	soie_node *pressed;	/* the page's document while a button is
 				 * down on it: mouseup comes at the release */
 	int press_md;		/* its mousedown was cancelled: no selection */
+	/* the press' target and place: its click ran at the press, its
+	 * default action may have hidden what was under the pointer (a
+	 * menu's overlay): the release where it was goes to it as well */
+	soie_node *press_node;
+	int press_x, press_y;
 	int pending_replace;
 	char *refresh_url;	/* <meta http-equiv=refresh> */
 	double refresh_at;
@@ -1190,6 +1195,19 @@ static int refresh_wait(struct shell *s)
 	return d < 0 ? 0 : d > 1e9 ? 1000000000 : (int)d;
 }
 
+/* The element the fragment h (after its '#') names, made the
+ * document's target (:target), laid out again if that changed */
+static soie_node *go_fragment(struct shell *s, const char *h)
+{
+	soie_node *el = h && *h ? find_id(s->page.doc, h) : NULL;
+
+	if (soie_document_target(s->page.doc) != el) {
+		soie_document_set_target(s->page.doc, el);
+		relayout(s);
+	}
+	return el;
+}
+
 static void scroll_to_fragment(struct shell *s)
 {
 	const char *h = strchr(s->page.url, '#');
@@ -1197,7 +1215,7 @@ static void scroll_to_fragment(struct shell *s)
 	float x, y, w, hh;
 
 	s->page.scroll = 0;
-	if (h && h[1] && (el = find_id(s->page.doc, h + 1)) &&
+	if ((el = go_fragment(s, h ? h + 1 : NULL)) &&
 	    !soie_element_rect(el, &x, &y, &w, &hh))
 		s->page.scroll = (int)y;
 	clamp_scroll(s);
@@ -2536,10 +2554,11 @@ static void navigate_to(struct shell *s, const char *href, int replace)
 
 		if (h && (size_t)(h - abs) == base &&
 		    !strncmp(abs, s->page.url, base)) {
-			soie_node *el = find_id(s->page.doc, h + 1);
+			soie_node *el;
 			float x, y, w, hh;
 
 			snprintf(s->page.url, sizeof(s->page.url), "%s", abs);
+			el = go_fragment(s, h + 1);
 			hist_note(s, replace ? 2 : 1);
 			s->ui.address(s->ui_data, s->page.url);
 			if (el && !soie_element_rect(el, &x, &y, &w, &hh)) {
@@ -3656,6 +3675,9 @@ static void click(struct shell *s, int x, int y, int mods)
 		 * and its default actions stay at the press */
 		s->pressed = s->page.doc;
 		s->press_md = md;
+		s->press_node = n;
+		s->press_x = x;
+		s->press_y = y;
 		/* the press puts the caret in a text field, unless a
 		 * handler cancelled it: the click sees it there */
 		if (!md && is_text_control(n))
@@ -4101,6 +4123,28 @@ int shell_key(struct shell *s, const char *key, const char *text, int mods)
 	return r;
 }
 
+/* Is n a node of doc's tree? n is only compared, never read: it may
+ * be a freed node's address */
+static int in_page(soie_node *doc, const soie_node *n)
+{
+	soie_node *c = doc;
+
+	if (!n)
+		return 0;
+	while (c) {
+		if (c == n)
+			return 1;
+		if (soie_node_first_child(c)) {
+			c = soie_node_first_child(c);
+			continue;
+		}
+		while (c && c != doc && !soie_node_next_sibling(c))
+			c = soie_node_parent(c);
+		c = c && c != doc ? soie_node_next_sibling(c) : NULL;
+	}
+	return 0;
+}
+
 /* The page's target at x,y: what is there, else the root (below the
  * content, or out of the view during a drag) */
 static soie_node *pointer_target(struct shell *s, int x, int y)
@@ -4139,7 +4183,12 @@ void shell_release(struct shell *s, int x, int y, int mods)
 		return;
 	}
 	s->pressed = NULL;
-	n = pointer_target(s, x, y);
+	/* not moved: the press' target if still in the page (only
+	 * compared before that: it may have been freed) */
+	n = x == s->press_x && y == s->press_y &&
+		in_page(s->page.doc, s->press_node) ? s->press_node :
+		pointer_target(s, x, y);
+	s->press_node = NULL;
 	if (!n)
 		return;
 	fire(s, n, "pointerup", (float)x, (float)y, NULL, mods);

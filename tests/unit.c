@@ -495,6 +495,86 @@ static void test_resize(void)
 	soie_node_free(doc);
 }
 
+/* Has el's property prop the computed value want? */
+static int cv_is(soie_node *el, const char *prop, const char *want)
+{
+	char *v = soie_computed_value(el, NULL, prop);
+	int r = v && !strcmp(v, want);
+
+	if (!r)
+		fprintf(stderr, "  %s: %s, not %s\n", prop, v ? v : "(null)",
+			want);
+	free(v);
+	return r;
+}
+
+/* :target: the element the host made the document's target, restyled
+ * with what a sibling combinator reaches (FreshRSS's menus:
+ * .dropdown-target:target ~ .dropdown-menu), cleared when it goes. */
+static void test_target(void)
+{
+	static const char html[] = "<!DOCTYPE html><style>"
+		".m{display:none}.t:target~.m{display:block}"
+		":target{color:red}</style>"
+		"<div><a class=t id=a></a><ul class=m id=ma></ul></div>"
+		"<div><a class=t id=b></a><ul class=m id=mb></ul></div>";
+	soie_style_options o;
+	soie_node *doc, *a, *ma, *b, *mb, **q;
+	size_t n;
+
+	doc = soie_html_parse(html, sizeof(html) - 1, NULL);
+	q = soie_query(doc, "#a, #ma, #b, #mb", 0, &n);
+	CHECK(q && n == 4);
+	if (!q || n != 4) {
+		free(q);
+		soie_node_free(doc);
+		return;
+	}
+	a = q[0], ma = q[1], b = q[2], mb = q[3];
+	free(q);
+	memset(&o, 0, sizeof(o));
+	o.width = 800;
+	o.height = 600;
+	CHECK(soie_style_document(doc, &o) == 0);
+	CHECK(soie_layout_document(doc, 800, 600) == 0);
+	CHECK(soie_element_matches(a, ":target") == 0);
+	CHECK(cv_is(ma, "display", "none"));
+
+	soie_document_set_target(doc, a);
+	CHECK(soie_document_target(doc) == a);
+	CHECK(soie_element_matches(a, ":target") == 1);
+	CHECK(soie_element_matches(b, ":target") == 0);
+	CHECK(soie_document_update(doc) == 1);
+	CHECK(cv_is(ma, "display", "block"));
+	CHECK(cv_is(a, "color", "rgb(255, 0, 0)"));
+	CHECK(cv_is(mb, "display", "none"));
+
+	/* another fragment: the first menu closes */
+	soie_document_set_target(doc, b);
+	CHECK(soie_document_update(doc) == 1);
+	CHECK(cv_is(ma, "display", "none"));
+	CHECK(cv_is(mb, "display", "block"));
+
+	/* an element of another document is not a target */
+	{
+		soie_node *d2 = soie_html_parse("<p id=x>", 8, NULL);
+		soie_node **r = soie_query(d2, "#x", 1, &n);
+
+		soie_document_set_target(doc, r && n ? r[0] : NULL);
+		CHECK(soie_document_target(doc) == NULL);
+		free(r);
+		soie_node_free(d2);
+	}
+
+	/* the target freed: the document forgets it */
+	soie_document_set_target(doc, b);
+	soie_node_free(b);
+	CHECK(soie_document_target(doc) == NULL);
+	CHECK(soie_document_update(doc) == 1);
+	CHECK(cv_is(mb, "display", "none"));
+	soie_node_free(doc);
+}
+
 /* A resize skips the cascade when no computed value has viewport
  * units; units met later, by a restyle of what a script changed, count
  * as well. */
@@ -911,6 +991,7 @@ int main(void)
 	test_url_rewritable();
 	test_style_api();
 	test_resize();
+	test_target();
 	test_resize_late_vw();
 	test_bad_calc();
 	test_script_api();
