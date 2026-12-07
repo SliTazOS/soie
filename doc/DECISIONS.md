@@ -3020,6 +3020,22 @@ check it fails then):
   (127.0.0.1 and localhost): *, the exact origin, nothing, include
   with * (still refused), as Firefox does. Known, as before: the
   redirected request may still carry the target's cookies.
+- Referer on what a page asks (0.1.13): no request carried one, and a
+  TP-Link router (Archer VR2100v, reported on the forum with
+  screenshots) showed its login page bare, no style sheet and no
+  script: such servers refuse their own files to a request that does
+  not come from their pages, as hotlink guards do. net.c writes it
+  itself from the request's first party (a page still cannot set it):
+  the browsers' default, strict-origin-when-cross-origin, the page's
+  URL without fragment to its own origin, its origin alone to another,
+  nothing from https to http nor from a file. Checked with a local
+  server answering 403 without it (style sheet, script, image on
+  another origin, XMLHttpRequest); the router itself was not at hand,
+  its public emulator (emulator.tp-link.com/VR2100vV1_DE) asks for no
+  Referer. Known: a navigation (link, form) sends none and
+  document.referrer stays empty; Referrer-Policy and
+  `<meta name="referrer">` are not read; a frame's and a style
+  sheet's resources name the top page.
 
 ### Content Security Policy
 

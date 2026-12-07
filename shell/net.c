@@ -1603,6 +1603,39 @@ int net_auth_basic(const char *headers, char *realm, size_t size)
 	return 0;
 }
 
+/*
+ * Referer, for what a page asks: its URL (no fragment) to its own
+ * origin, its origin alone to another, nothing from https to http nor
+ * from a file: the browsers' strict-origin-when-cross-origin. Routers
+ * (TP-Link) and hotlink guards refuse their own files without it.
+ */
+static void add_referer(struct response *req, const char *page,
+	const struct url *to)
+{
+	struct url p;
+	int dflt, https;
+
+	if (parse_url(page, &p))
+		return;
+	https = !strcasecmp(p.scheme, "https");
+	if ((https || !strcasecmp(p.scheme, "http")) &&
+	    !(https && strcasecmp(to->scheme, "https"))) {
+		dflt = !strcmp(p.port, https ? "443" : "80");
+		adds(req, "Referer: ");
+		adds(req, https ? "https://" : "http://");
+		adds(req, p.host);
+		if (!dflt) {
+			adds(req, ":");
+			adds(req, p.port);
+		}
+		adds(req, !strcasecmp(p.scheme, to->scheme) &&
+			!strcasecmp(p.host, to->host) &&
+			!strcmp(p.port, to->port) ? p.path : "/");
+		adds(req, "\r\n");
+	}
+	free(p.path);
+}
+
 /* One request; redirects are followed by net_fetch(). */
 static int request(const char *url, const soie_request *rq,
 	const char *method, const char *headers, const char *body_in,
@@ -1657,6 +1690,8 @@ static int request(const char *url, const soie_request *rq,
 			"q=0.8\r\n");
 	if (!has_header(headers, "Accept-Language"))
 		adds(&req, accept_language());
+	if (rq->first_party)
+		add_referer(&req, rq->first_party, &u);
 	if (!(rq->flags & SOIE_REQ_NO_COOKIES) &&
 	    (cookie = soie_cookies_get(url, fp, rq->flags & SOIE_REQ_PRIVATE ?
 	    SOIE_COOKIE_PRIVATE : 0))) {

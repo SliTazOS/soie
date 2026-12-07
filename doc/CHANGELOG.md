@@ -7,6 +7,12 @@ each change are in [DECISIONS.md](DECISIONS.md).
 
 ## [Unreleased]
 
+### Fixed
+- Requests a page makes (style sheets, scripts, images, XHR, fetch)
+  carry a `Referer`, as browsers do by default
+  (strict-origin-when-cross-origin): servers that refuse their files
+  without it, as TP-Link routers' administration pages, came bare.
+
 ## [0.1.12] - 2026-12-05
 
 ### Added
