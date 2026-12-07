@@ -14,7 +14,7 @@
 # Needs gh, logged in to an account allowed on the mirror.
 #
 
-REPO=pankso/soie
+REPO=SliTazOS/soie
 HGWEB=https://hg.slitaz.org/soie/rev
 HG=$(cd "$(dirname "$0")/.." && pwd)
 cd "$HG" || exit 1
