@@ -8,8 +8,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: soie\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-26 16:38+0300\n"
-"PO-Revision-Date: 2026-11-26 16:53+0300\n"
+"POT-Creation-Date: 2026-12-03 12:16+0300\n"
+"PO-Revision-Date: 2026-12-07 09:14+0300\n"
 "Last-Translator: Mehmet Akif <madanadam@gmail.com>\n"
 "Language-Team: Turkish\n"
 "Language: tr\n"
@@ -19,72 +19,81 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "X-Generator: Poedit 3.10\n"
 
-#: gtk/soie-view.c:1010
+#: gtk/soie-view.c:1045
 msgid "_Back"
 msgstr "_Geri"
 
-#: gtk/soie-view.c:1012
+#: gtk/soie-view.c:1047
 msgid "_Forward"
 msgstr "_İleri"
 
-#: gtk/soie-view.c:1014
+#: gtk/soie-view.c:1049
 msgid "_Reload"
 msgstr "_Yenile"
 
-#: gtk/soie-view.c:1020
+#: gtk/soie-view.c:1055
 msgid "_Copy"
 msgstr "_Kopyala"
 
-#: gtk/soie-view.c:1023
+#: gtk/soie-view.c:1058
 msgid "Copy _Link Address"
 msgstr "_Bağlantı Adresini Kopyala"
 
-#: gtk/soie-view.c:1025
+#: gtk/soie-view.c:1060
 msgid "Copy _Image Address"
 msgstr "_Resim Adresini Kopyala"
 
-#: gtk/soie-view.c:1027
+#: gtk/soie-view.c:1062
 msgid "_Paste"
 msgstr "_Yapıştır"
 
-#: shell/shell.c:335
+#: shell/shell.c:382
+#, c-format
 msgid "not found"
 msgstr "bulunamadı"
 
-#: shell/shell.c:1249
+#: shell/shell.c:1300 shell/shell.c:1305
 msgid "Error"
 msgstr "Hata"
 
-#: shell/shell.c:1250
+#: shell/shell.c:1305
 msgid "Cannot open this page"
 msgstr "Bu sayfa açılamıyor"
 
-#: shell/shell.c:1436
+#: shell/shell.c:1498
 msgid "Wrong user name or password."
 msgstr "Yanlış kullanıcı adı veya şifre."
 
-#: shell/shell.c:1691
+#: shell/shell.c:1754
 #, c-format
 msgid "Downloading to %s"
 msgstr "%s'e indiriliyor"
 
-#: shell/shell.c:1755 shell/net.c:1552
+#: shell/shell.c:1818 shell/net.c:1720
 msgid "cancelled"
 msgstr "iptal edildi"
 
-#: shell/shell.c:1757 shell/shell.c:1765
+#: shell/shell.c:1820 shell/shell.c:1828
 msgid "failed"
 msgstr "başarısız"
 
-#: shell/shell.c:1802
+#: shell/shell.c:1865
 #, c-format
 msgid "Download failed: %s"
 msgstr "İndirme başarısız oldu: %s"
 
-#: shell/shell.c:1805
+#: shell/shell.c:1868
 #, c-format
 msgid "Saved to %s"
 msgstr "%s'e kaydedildi"
+
+#: shell/shell.c:2306
+msgid "Files are not downloaded from frames"
+msgstr "Dosyalar çerçevelerden indirilmiyor"
+
+#: shell/shell.c:2313
+msgid "This site does not allow its pages in frames"
+msgstr "Bu site çerçeve içindeki sayfalara izin vermiyor"
 
 #: shell/auth.c:87 shell/auth.c:91 shell/auth.c:130
 msgid "Log in"
@@ -104,7 +113,8 @@ msgstr "Sunucu şunu söylüyor:"
 
 #: shell/auth.c:120
 msgid ""
-"This connection is not encrypted: the password goes over the network as it is."
+"This connection is not encrypted: the password goes over the network as it "
+"is."
 msgstr "Bu bağlantı şifresiz: şifre ağ üzerinden olduğu gibi gider."
 
 #: shell/auth.c:125
@@ -121,7 +131,8 @@ msgstr "İptal"
 
 #: shell/auth.c:134
 msgid "Kept in memory until the browser closes, sent to this server only."
-msgstr "Tarayıcı kapanana kadar hafızada tutulur, sadece bu sunucuya gönderilir."
+msgstr ""
+"Tarayıcı kapanana kadar hafızada tutulur, sadece bu sunucuya gönderilir."
 
 #: shell/settings.c:342
 msgid "The cookies and logins are cleared."
@@ -233,8 +244,8 @@ msgid ""
 "Scripts and cookies apply to the next pages; other windows take the settings "
 "when they open."
 msgstr ""
-"Komut dosyaları ve çerezler sonraki sayfalar için geçerlidir; diğer pencereler "
-"açıldığında ayarları alır."
+"Komut dosyaları ve çerezler sonraki sayfalar için geçerlidir; diğer "
+"pencereler açıldığında ayarları alır."
 
 #: shell/net.c:187
 msgid "a public page may not reach the local network"
@@ -252,50 +263,50 @@ msgstr "bağlanılamadı"
 msgid "TLS unavailable"
 msgstr "TLS kullanılamıyor"
 
-#: shell/net.c:943
+#: shell/net.c:1111
 msgid "not a readable file"
 msgstr "okunabilir bir dosya değil"
 
-#: shell/net.c:999
+#: shell/net.c:1167
 msgid "bad data: URL"
 msgstr "hatalı veri: URL"
 
-#: shell/net.c:1452
+#: shell/net.c:1620
 msgid "bad method"
 msgstr "kötü yöntem"
 
-#: shell/net.c:1456
+#: shell/net.c:1624
 msgid "bad URL"
 msgstr "hatalı URL"
 
-#: shell/net.c:1553
+#: shell/net.c:1721
 msgid "download cut"
 msgstr "indirme kesildi"
 
-#: shell/net.c:1557 shell/net.c:1562
+#: shell/net.c:1725 shell/net.c:1730
 msgid "no response"
 msgstr "yanıt yok"
 
-#: shell/net.c:1567
+#: shell/net.c:1735
 msgid "not HTTP"
 msgstr "HTTP değil"
 
-#: shell/net.c:1614 shell/net.c:1620
+#: shell/net.c:1782 shell/net.c:1788
 msgid "body too large"
 msgstr "body çok büyük"
 
-#: shell/net.c:1687
+#: shell/net.c:1855
 msgid "blocked"
 msgstr "engellendi"
 
-#: shell/net.c:1710
+#: shell/net.c:1878
 msgid "file:// from a web page"
 msgstr "bir web sayfasından file://"
 
-#: shell/net.c:1722
+#: shell/net.c:1890
 msgid "unsupported URL scheme"
 msgstr "desteklenmeyen URL şeması"
 
-#: shell/net.c:1788 shell/net.c:1803
+#: shell/net.c:1956 shell/net.c:1971
 msgid "bad redirection"
 msgstr "hatalı yönlendirme"
