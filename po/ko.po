@@ -20,7 +20,7 @@ msgid "_Forward"
 msgstr "앞으로(_F)"
 
 msgid "_Reload"
-msgstr "새로고침(_R)"
+msgstr "새로 고침(_R)"
 
 msgid "_Copy"
 msgstr "복사(_C)"
