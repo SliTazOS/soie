@@ -895,6 +895,111 @@ static void test_deep(void)
 	free(s);
 }
 
+static int xml_bad(const char *s)
+{
+	const char *err = NULL;
+	size_t line = 0;
+	soie_node *doc = soie_xml_parse(s, strlen(s), &err, &line);
+
+	if (doc) {
+		soie_node_free(doc);
+		return 0;
+	}
+	return err && line >= 1;
+}
+
+static void test_xml(void)
+{
+	static const char xml[] = "\xef\xbb\xbf<?xml version=\"1.0\"?>\n"
+		"<!DOCTYPE Cfg [ <!ENTITY x \"<y>\"> ]>\n<!-- top -->\n"
+		"<Cfg xmlns:dc=\"urn:dc\">\r\n"
+		"<maxEntries val='16' Val=\"a\tb &lt;&#x41;&#233;&gt;\"/>"
+		"<dc:creator>R&amp;D <![CDATA[<b>&amp;]]></dc:creator>"
+		"<svg xmlns=\"http://www.w3.org/2000/svg\"><circle/>"
+		"<h:p xmlns:h=\"http://www.w3.org/1999/xhtml\">x</h:p>"
+		"</svg><empty a=\"\"></empty></Cfg>\n<!-- end -->";
+	const char *err = NULL;
+	size_t line = 0, len;
+	soie_node *doc = soie_xml_parse(xml, sizeof(xml) - 1, &err, &line);
+	soie_node *root, *e, *t;
+
+	CHECK(doc != NULL);
+	if (!doc)
+		return;
+	/* a comment, the root, a comment: the DOCTYPE and its subset,
+	 * the declaration and the BOM left nothing */
+	CHECK(soie_node_get_type(soie_node_first_child(doc)) == SOIE_COMMENT);
+	root = soie_document_element(doc);
+	CHECK(root && !strcmp(soie_element_name(root), "Cfg"));
+	CHECK(soie_element_ns(root) == SOIE_NS_NONE);
+	CHECK(soie_node_get_type(soie_node_last_child(doc)) == SOIE_COMMENT);
+	/* a line end is one newline */
+	t = soie_node_first_child(root);
+	CHECK(soie_node_get_type(t) == SOIE_TEXT &&
+		!strcmp(soie_node_data(t, &len), "\n"));
+	/* names keep their case, an empty element has no child */
+	e = soie_node_next_sibling(t);
+	CHECK(!strcmp(soie_element_name(e), "maxEntries"));
+	CHECK(!soie_node_first_child(e));
+	CHECK(!strcmp(soie_element_get_attr(e, "val"), "16"));
+	CHECK(!strcmp(soie_element_get_attr(e, "Val"), "a b <A\xc3\xa9>"));
+	/* an unknown vocabulary: the name as written; text and CDATA
+	 * make one text node */
+	e = soie_node_next_sibling(e);
+	CHECK(!strcmp(soie_element_name(e), "dc:creator"));
+	t = soie_node_first_child(e);
+	CHECK(t && !soie_node_next_sibling(t) &&
+		!strcmp(soie_node_data(t, &len), "R&D <b>&amp;"));
+	/* the namespaces the DOM knows, by default and by prefix */
+	e = soie_node_next_sibling(e);
+	CHECK(soie_element_ns(e) == SOIE_NS_SVG);
+	CHECK(soie_element_ns(soie_node_first_child(e)) == SOIE_NS_SVG);
+	t = soie_node_last_child(e);
+	CHECK(soie_element_ns(t) == SOIE_NS_HTML &&
+		!strcmp(soie_element_name(t), "p"));
+	e = soie_node_next_sibling(e);
+	CHECK(!strcmp(soie_element_get_attr(e, "a"), ""));
+	CHECK(!soie_node_next_sibling(e));
+	soie_node_free(doc);
+
+	CHECK(xml_bad(""));
+	CHECK(xml_bad("text"));
+	CHECK(xml_bad("<a>"));
+	CHECK(xml_bad("<a></b>"));
+	CHECK(xml_bad("<a></A>"));
+	CHECK(xml_bad("<a/><b/>"));
+	CHECK(xml_bad("<a/>text"));
+	CHECK(xml_bad("<a b=c/>"));
+	CHECK(xml_bad("<a b/>"));
+	CHECK(xml_bad("<a b='1' b='2'/>"));
+	CHECK(xml_bad("<a b='<'/>"));
+	CHECK(xml_bad("<a>&nbsp;</a>"));
+	CHECK(xml_bad("<a>&#0;</a>"));
+	CHECK(xml_bad("<a>&#xD800;</a>"));
+	CHECK(xml_bad("<a>&amp</a>"));
+	CHECK(xml_bad("<a><!-- x</a>"));
+	CHECK(xml_bad("<a><![CDATA[x</a>"));
+	CHECK(xml_bad("<1a/>"));
+	CHECK(xml_bad("<a/><!DOCTYPE a>"));
+	CHECK(xml_bad("</a>"));
+	/* an entity of the internal subset is not declared for us: no
+	 * expansion, so no billion laughs */
+	CHECK(xml_bad("<!DOCTYPE a [<!ENTITY x 'y'>]><a>&x;</a>"));
+	/* where: the third line */
+	doc = soie_xml_parse("<a>\n<b>\n</c>", 11, &err, &line);
+	CHECK(!doc && line == 3);
+	/* too deep is refused, not walked */
+	{
+		size_t n = 100000, i;
+		char *s = malloc(n * 3);
+
+		for (i = 0; i < n; i++)
+			memcpy(s + i * 3, "<a>", 3);
+		CHECK(!soie_xml_parse(s, n * 3, NULL, NULL));
+		free(s);
+	}
+}
+
 /* head, then unit n times, then tail: a hostile page */
 static char *repeat(const char *head, const char *unit, size_t n,
 	const char *tail, size_t *len)
@@ -1094,6 +1199,7 @@ int main(void)
 	test_select();
 	test_textarea_wrap();
 	test_deep();
+	test_xml();
 	test_hostile_depth();
 	test_hit_inline();
 	test_damage_svg();

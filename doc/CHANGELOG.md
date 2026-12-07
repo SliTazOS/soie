@@ -7,6 +7,14 @@ each change are in [DECISIONS.md](DECISIONS.md).
 
 ## [Unreleased]
 
+### Added
+- XML documents for scripts: `XMLHttpRequest.responseXML` and
+  `DOMParser` with an XML type parse well-formed XML (names keep
+  their case, CDATA, comments, predefined entities, no DTD, nothing
+  fetched), `overrideMimeType()`, responseType "document".
+  `soie_xml_parse()` in libsoie. TP-Link's router emulator shows its
+  pages.
+
 ### Fixed
 - Requests a page makes (style sheets, scripts, images, XHR, fetch)
   carry a `Referer`, as browsers do by default

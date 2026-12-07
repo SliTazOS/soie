@@ -1003,8 +1003,9 @@ static soie_node *parse_fragment(struct sctx *c, soie_node *context,
 		c->doc, ns, name, html, len, &o);
 }
 
-/* A document of its own (createHTMLDocument, DOMParser): inert, its
- * scripts never run, freed with the context. */
+/* A document of its own (createHTMLDocument, DOMParser, responseXML):
+ * inert, its scripts never run, freed with the context. A true second
+ * argument parses XML: a SyntaxError when it is not well formed. */
 static JSValue n_new_document(JSContext *js, JSValueConst this, int argc,
 	JSValueConst *argv)
 {
@@ -1017,10 +1018,21 @@ static JSValue n_new_document(JSContext *js, JSValueConst this, int argc,
 	(void)this;
 	if (!s)
 		return JS_EXCEPTION;
-	d = soie_html_parse(s, len, &o);
-	JS_FreeCString(js, s);
-	if (!d)
-		return JS_ThrowOutOfMemory(js);
+	if (argc > 1 && JS_ToBool(js, argv[1])) {
+		const char *err = "";
+		size_t line = 0;
+
+		d = soie_xml_parse(s, len, &err, &line);
+		JS_FreeCString(js, s);
+		if (!d)
+			return JS_ThrowSyntaxError(js, "XML, line %lu: %s",
+				(unsigned long)line, err);
+	} else {
+		d = soie_html_parse(s, len, &o);
+		JS_FreeCString(js, s);
+		if (!d)
+			return JS_ThrowOutOfMemory(js);
+	}
 	skip_scripts(d);
 	v = realloc(c->docs, (c->ndocs + 1) * sizeof(*v));
 	if (!v)
@@ -3556,7 +3568,7 @@ static const JSCFunctionListEntry natives[] = {
 	JS_CFUNC_DEF("states", 2, n_states),
 	JS_CFUNC_DEF("shadows", 1, n_shadows),
 	JS_CFUNC_DEF("connected", 1, n_connected),
-	JS_CFUNC_DEF("newDocument", 1, n_new_document),
+	JS_CFUNC_DEF("newDocument", 2, n_new_document),
 	JS_CFUNC_DEF("adopt", 2, n_adopt),
 	JS_CFUNC_DEF("hit", 2, n_hit),
 	JS_CFUNC_DEF("focus", 1, n_focus),

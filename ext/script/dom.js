@@ -1290,7 +1290,10 @@ const parentNode = {
 			escapeIdent(name), 0));
 	},
 	getElementsByTagNameNS(ns, name) {
-		return this.getElementsByTagName(name);
+		const all = query(this, '*', 0);
+		name = String(name);
+		return list(name === '*' ? all :
+			all.filter((e) => e.localName === name));
 	},
 	getElementsByClassName(names) {
 		const c = String(names).trim().split(/\s+/).filter(Boolean);
@@ -1888,13 +1891,21 @@ function reflect(cls, attrs, kind) {
 }
 
 class Element extends Node {
-	get localName() { return api.name(this); }
+	/* an XML element of a vocabulary the DOM has no namespace for
+	 * keeps its prefix in its name */
+	get localName() {
+		const n = api.name(this);
+		return api.ns(this) ? n : n.replace(/^[^:]+:(?=.)/, '');
+	}
 	get tagName() {
 		const n = api.name(this);
 		return api.ns(this) === NS_HTML ? n.toUpperCase() : n;
 	}
 	get namespaceURI() { return NS_URI[api.ns(this)]; }
-	get prefix() { return null; }
+	get prefix() {
+		const m = !api.ns(this) && /^([^:]+):./.exec(api.name(this));
+		return m ? m[1] : null;
+	}
 	get id() { return api.getAttr(this, 'id') || ''; }
 	set id(v) { api.setAttr(this, 'id', str(v)); }
 	get className() { return api.getAttr(this, 'class') || ''; }
@@ -4201,9 +4212,32 @@ Object.defineProperties(htmlAll, {
 		.replace(/["\\]/g, '\\$&') + '"]', 1)[0] || null },
 });
 
+/* An XML document (DOMParser, responseXML): names keep their case,
+ * a SyntaxError when it is not well formed */
+const XML_TYPE = /^(?:text|application)\/xml$|\+xml$/;
+function xmlDocument(s, type) {
+	const d = api.newDocument(s, true);
+	d._type = type;
+	return d;
+}
+
 class DOMParser {
 	parseFromString(s, type) {
-		return api.newDocument(str(s));
+		type = String(type);
+		if (!XML_TYPE.test(type))
+			return api.newDocument(str(s));
+		try {
+			return xmlDocument(str(s), type);
+		} catch (e) {
+			/* no exception: a document that says why, as the
+			 * browsers' (Firefox's namespace, jQuery looks for
+			 * the element) */
+			return xmlDocument('<parsererror xmlns="http://www.' +
+				'mozilla.org/newlayout/xml/parsererror.xml">' +
+				String(e.message).replace(/[<&]/g, (c) =>
+				c === '<' ? '&lt;' : '&amp;') + '</parsererror>',
+				type);
+		}
 	}
 }
 
@@ -4289,7 +4323,7 @@ class Document extends Node {
 	get characterSet() { return 'UTF-8'; }
 	get charset() { return 'UTF-8'; }
 	get inputEncoding() { return 'UTF-8'; }
-	get contentType() { return 'text/html'; }
+	get contentType() { return this._type || 'text/html'; }
 	get compatMode() {
 		const d = api.first(this);
 		return d && api.type(d) === S_DOCTYPE ? 'CSS1Compat' : 'BackCompat';
@@ -4363,7 +4397,10 @@ class Document extends Node {
 		    .test(name))
 			throw new DOMException('bad element name',
 				'InvalidCharacterError');
-		const el = api.createElement(NS_HTML, name.toLowerCase(), this);
+		/* an XML document's: the name as given, no namespace */
+		const el = !this._type ? api.createElement(NS_HTML,
+			name.toLowerCase(), this) : api.createElement(this._type ===
+			'application/xhtml+xml' ? NS_HTML : 0, name, this);
 		const is = opts && (typeof opts === 'string' ? opts : opts.is);
 		const c = customs.get(name.toLowerCase()) || (is && customs.get(is));
 		if (c && this === document)
@@ -5544,7 +5581,7 @@ class XMLHttpRequest extends XMLHttpRequestEventTarget {
 		this.statusText = '';
 		this._raw = null;
 		this._text = null;
-		this.responseXML = null;
+		this._xml = undefined;
 		this.responseType = '';
 		this.responseURL = '';
 		this.timeout = 0;
@@ -5569,7 +5606,32 @@ class XMLHttpRequest extends XMLHttpRequestEventTarget {
 			return this._raw ? bufferOf(this._raw) : null;
 		if (this.responseType === 'blob')
 			return new Blob(this._raw ? [this._raw] : []);
+		if (this.responseType === 'document')
+			return this.responseXML;
 		return this.responseText;
+	}
+	/* The answer as a document, parsed when first asked: XML by its
+	 * type (none is text/xml), HTML only when responseType asks for a
+	 * document; null for anything else and for XML not well formed. */
+	get responseXML() {
+		if (this.readyState !== 4 || !this._raw ||
+		    (this.responseType !== '' && this.responseType !== 'document'))
+			return null;
+		if (this._xml === undefined) {
+			const t = String(this._mime ||
+				this._resHeaders.get('content-type') || 'text/xml')
+				.split(';')[0].trim().toLowerCase();
+			this._xml = null;
+			try {
+				if (XML_TYPE.test(t))
+					this._xml = xmlDocument(this.responseText, t);
+				else if (t === 'text/html' &&
+					 this.responseType === 'document')
+					this._xml = api.newDocument(this.responseText);
+			} catch (e) {
+			}
+		}
+		return this._xml;
 	}
 	get responseText() {
 		if (this._text === null)
@@ -5585,7 +5647,7 @@ class XMLHttpRequest extends XMLHttpRequestEventTarget {
 		this._state(1);
 	}
 	setRequestHeader(k, v) { this._headers.append(k, v); }
-	overrideMimeType() {}
+	overrideMimeType(m) { this._mime = String(m); }
 	getResponseHeader(k) { return this._resHeaders.get(k); }
 	getAllResponseHeaders() {
 		let s = '';
@@ -5661,6 +5723,7 @@ class XMLHttpRequest extends XMLHttpRequestEventTarget {
 			this._resHeaders = parseHeaders(r.headers);
 			this._raw = asBytes(r.body) || new Uint8Array(0);
 			this._text = null;
+			this._xml = undefined;
 			this._state(2);
 			this._state(3);
 			this._state(4);

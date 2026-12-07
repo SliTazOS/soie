@@ -1687,6 +1687,37 @@ started. In the order they stood in the way:
   insertion from another document adopts first, as the DOM does.
   ownerDocument, importNode and adoptNode follow. A script element
   runs only once in the page's own tree, not in any document.
+- XML documents (0.1.13): `XMLHttpRequest.responseXML` was always
+  null and DOMParser gave XML to the HTML parser, which lowers the
+  names and never closes `<a/>`. TP-Link's emulator of the Archer
+  VR2100v (emulator.tp-link.com/VR2100vV1_DE) reads its 273 KB of
+  settings that way and stayed white; routers, NAS and printers'
+  pages, jQuery's `dataType: "xml"`, feed readers and SOAP do the
+  same. lib/xml.c is a parser of its own, 550 lines over the
+  public DOM functions (soie_xml_parse(), soie/html.h): well-formed
+  XML only, elements, attributes, text, CDATA, comments, the five
+  predefined entities, character references; names keep their case.
+  No DTD on purpose: a DOCTYPE is skipped with its internal subset,
+  so nothing is fetched (no XXE) and no entity is declared (no
+  billion laughs); a reference to one is an error, `&nbsp;` in XHTML
+  included, as without its DTD. 512 open elements at most. The DOM
+  has no namespace but HTML, SVG, MathML and three for attributes:
+  an element is in one of them when xmlns says so, under its local
+  name, any other has none and keeps its name as written
+  ("dc:creator"), which getElementsByTagName() and tagName want;
+  localName and prefix cut it, getElementsByTagNameNS() matches the
+  local name whatever the namespace. Attributes keep their name as
+  written. Not well formed: responseXML is null, DOMParser gives a
+  `<parsererror>` document (Firefox's namespace) with the line and
+  the reason. responseXML parses when first read, by the answer's
+  type (none is text/xml, overrideMimeType() counts), HTML only for
+  responseType "document". Checked: tests/unit.c, tests/js/xml.html,
+  400,000 mutated documents under ASan, and the emulator, which now
+  shows its pages. Known: processing instructions and the DOCTYPE
+  leave no node, CDATA is text, an element's namespaceURI is null for
+  an unknown vocabulary, an XHTML element's tagName is upper case,
+  the text is read as UTF-8 whatever the XML declaration says, no
+  XPath (document.evaluate), no XSLT.
 - `ProcessingInstruction` was missing (ShadyDOM patches it).
 - QuickJS kept scripts within 256 KB of C stack (1 MB since 2025):
   40 calls of Polymer's big compiled functions, 1300 simple ones. Now
