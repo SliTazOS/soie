@@ -13,7 +13,7 @@
 # Usage: tools/git-mirror.sh [REMOTE_URL...]
 #   Without a URL it only builds the git repository ($GIT_MIRROR, by
 #   default ~/.cache/soie/git-mirror). Run it after each push of a tag:
-#   tools/git-mirror.sh https://github.com/pankso/soie.git
+#   tools/git-mirror.sh https://github.com/SliTazOS/soie.git
 #   An https URL is pushed with gh's login when gh is there.
 #
 
