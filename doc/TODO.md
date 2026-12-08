@@ -100,12 +100,19 @@ surveyed site was hurt by a missing canvas, WebSocket, IndexedDB,
 
 ## Video sites, tried on 2026-12-08
 
-- archive.org: JW Player gives up (its error 100000) after a
-  `HierarchyRequestError: cannot insert there`.
+- archive.org plays at the second click only: its page waits for the
+  metadata of a preloaded video (`preload="metadata"`) and reloads
+  its playlist when they come, which here is two seconds into the
+  film. A player that opens for the metadata alone (one range, no
+  decoding) would do, for the first video of a page at least. Its
+  player is 427 x 240 in a larger black box, and a `TypeError: cannot
+  read property 'length' of undefined` comes at the second click.
+- Media events come out of order: `playing` before `loadedmetadata`,
+  and the clock runs before the first bytes are there (without
+  sound: the frames of the first seconds are dropped as late).
 - Wikimedia Commons: video.js opens its dialog but throws (`no setter
   for property`, `labelchange_` of undefined) and shows next to
   nothing (18 frames in 16 s).
-- A video's own address (a bare .mp4) is downloaded, not played.
 - YouTube at 60 frames a second shows 1 frame in 5 while its scripts
   hold the page's thread (0.1.12 did the same); a plain `<video>`
   (w3.org/2010/05/video/mediaevents.html) shows them all.

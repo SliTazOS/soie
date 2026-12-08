@@ -1073,8 +1073,12 @@ int soie_node_insert_before(soie_node *parent, soie_node *child,
 	    parent->type != SOIE_ELEMENT)
 		return -1;
 	if (child->type == SOIE_DOCUMENT || child->doc != parent->doc ||
-	    (ref && ref->parent != parent) || child == ref)
+	    (ref && ref->parent != parent))
 		return -1;
+	/* before itself: where it is (DOM, pre-insert). JW Player puts a
+	 * node first again that way */
+	if (child == ref)
+		ref = child->next;
 	/* hosts too: a host in its own shadow tree is a cycle */
 	for (a = parent; a; a = node_above(a))
 		if (a == child)

@@ -128,6 +128,8 @@ struct shell {
 		float dirty[4];		/* page rectangle of the players'
 					 * frames */
 		int level;		/* NET_*: where the page came from */
+		int play;		/* a film opened by its address: to
+					 * start once laid out */
 	} page;
 	struct shell_ui ui;
 	void *ui_data;
@@ -1292,6 +1294,7 @@ static void doc_arrived(struct shell *s, struct job *j)
 	frames_free(s);
 	drop_resources(s);
 	s->focus = NULL;
+	s->page.play = 0;
 	if (s->page.old)
 		soie_node_free(s->page.old);
 	s->page.old = s->page.doc;
@@ -1330,7 +1333,26 @@ static void doc_arrived(struct shell *s, struct job *j)
 		ho.scripting = scripts_on(s);
 		src = r->body ? r->body : "";
 		len = r->len;
-		if (!strncmp(r->type, "image/", 6)) {
+		if ((!strncasecmp(r->type, "video/", 6) ||
+		     !strncasecmp(r->type, "audio/", 6)) &&
+		    soie_media_can_play(r->type)) {
+			/* a film or a tune by its address: a page that
+			 * plays it, as browsers make. Its player asks for
+			 * it by ranges; the fetch took no body (net.c) */
+			int film = !strncasecmp(r->type, "video/", 6);
+			char *u = escape_html(r->url);
+
+			html = malloc(strlen(u) + 200);
+			sprintf(html, "<body style='margin:0;background:#%s'>"
+				"<%s controls src=\"%s\" style='display:block;"
+				"margin:%s;max-width:100%%;max-height:100vh'>",
+				film ? "000" : "333", film ? "video" : "audio",
+				u, film ? "0 auto" : "2em auto");
+			free(u);
+			s->page.play = 1;
+			src = html;
+			len = strlen(html);
+		} else if (!strncmp(r->type, "image/", 6)) {
 			char *u = escape_html(r->url);
 
 			html = malloc(strlen(u) + 100);
@@ -1396,6 +1418,15 @@ static void first_render(struct shell *s)
 	if (s->page.old) {
 		soie_node_free(s->page.old);
 		s->page.old = NULL;
+	}
+	if (s->page.play) {
+		soie_node *el = find_tag(s->page.doc, "video");
+
+		if (!el)
+			el = find_tag(s->page.doc, "audio");
+		if (el)
+			soie_media_control(el, SOIE_MEDIA_PLAY, 0);
+		s->page.play = 0;
 	}
 	meta_refresh(s);
 	scroll_to_fragment(s);

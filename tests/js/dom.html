@@ -87,4 +87,9 @@ inp.type = 'checkbox';
 log('input', inp.type, inp.checked, inp.value);
 inp.checked = true;
 log('checked', inp.getAttribute('checked'));
+var ul = document.createElement('ul');
+ul.innerHTML = '<li>a</li><li>b</li>';
+log('self', ul.insertBefore(ul.firstChild, ul.firstChild).textContent,
+    ul.insertBefore(ul.lastChild, ul.lastChild).textContent, ul.textContent,
+    ul.childNodes.length);
 </script>

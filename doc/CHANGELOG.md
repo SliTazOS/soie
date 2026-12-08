@@ -35,6 +35,10 @@ each change are in [DECISIONS.md](DECISIONS.md).
 ### Changed
 - The menu entries of xsoie and wsoie are named "Soie Mini Browser"
   and "Soie Mini Browser (Wayland)": "Soie" did not say what it is.
+- A video or a sound opened by its own address (a link to an .mp4, an
+  .mp3) plays in a page of its own, as an image shows, instead of
+  being saved; one sent as an attachment, or a link with `download`,
+  is still saved.
 
 ### Fixed
 - xsoie and wsoie: the toolbar's icons are drawn (SVG) instead of
@@ -54,6 +58,13 @@ each change are in [DECISIONS.md](DECISIONS.md).
   carry a `Referer`, as browsers do by default
   (strict-origin-when-cross-origin): servers that refuse their files
   without it, as TP-Link routers' administration pages, came bare.
+- `insertBefore(node, node)` leaves the node where it is instead of
+  throwing a HierarchyRequestError: JW Player gave up on it
+  (archive.org's videos showed "cannot be played").
+- A request redirected to another origin keeps its `Range` (and
+  `Accept`, `Accept-Language`): a player asking for a megabyte of a
+  film was sent the whole film each time and never started
+  (archive.org serves its files from other hosts).
 
 ## [0.1.12] - 2026-12-05
 

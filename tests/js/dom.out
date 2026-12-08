@@ -35,3 +35,4 @@ log: select v 1 3
 log: select2 2 true
 log: input checkbox false on
 log: checked 
+log: self a b ab 2

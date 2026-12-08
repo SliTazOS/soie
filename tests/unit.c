@@ -92,6 +92,13 @@ static void test_dom(void)
 	CHECK(soie_node_next_sibling(a) == t);
 	CHECK(soie_node_parent(t) == body);
 	CHECK(soie_document_element(doc) == html);
+	/* before itself: it stays where it is */
+	CHECK(soie_node_insert_before(body, a, a) == 0);
+	CHECK(soie_node_first_child(body) == a);
+	CHECK(soie_node_next_sibling(a) == t);
+	CHECK(soie_node_insert_before(body, t, t) == 0);
+	CHECK(soie_node_last_child(body) == t);
+	CHECK(soie_node_prev_sibling(t) == a);
 
 	/* hierarchy errors */
 	CHECK(soie_node_append(t, a) == -1);

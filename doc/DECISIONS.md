@@ -2740,6 +2740,32 @@ on the same frozen DOM.
   a 480p video; the rectangle loses 4%.
 - `SOIE_AUDIO=none` plays without sound (tests, no sound card),
   `SOIE_AUDIO=hw:0` picks an ALSA device.
+- A film or a sound opened by its address (0.1.13): the shell makes a
+  page with one `<video controls>` or `<audio controls>` and plays it
+  once laid out, the one case where a player starts without a click
+  (the user asked for that film; `autoplay` in pages stays ignored).
+  Before, such a load was a download. The load itself takes no body:
+  when the answer's headers say video/ or audio/ of a kind the media
+  extension plays (net.c, page loads only), the connection is closed
+  there, and the player asks again by ranges. `Content-Disposition:
+  attachment` and a link's `download` attribute still save the file;
+  without a media extension, a download as before.
+- A redirection to another origin kept none of the caller's headers
+  (so that Authorization and a page's own headers do not leak): the
+  player's `Range` went with them, and archive.org, which redirects
+  each film to a file server, answered every 1 MB request with the
+  whole film; nothing played. Range, Accept and Accept-Language now
+  cross (what any page may send anywhere), the others still do not.
+  Checked with two local servers: Range and Accept arrive,
+  Authorization and X-Custom do not.
+- archive.org after that (2026-12-08): JW Player starts (its
+  `insertBefore(node, node)` was refused, a DOM error of ours) and
+  the film plays at the second click. The first is undone by the
+  site: it waits for the `meta` event of a preloaded video
+  (`preload="metadata"`) to swap its playlist's addresses, and ours
+  comes only once playing, since nothing is fetched before a play.
+  Honouring `preload="metadata"` would cost a megabyte per video of
+  a page: not done, see TODO.
 
 ## Media Source Extensions
 

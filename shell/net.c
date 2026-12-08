@@ -457,6 +457,24 @@ static int last_token(const char *v, size_t len, const char *tok)
 		 v[k - n - 1] == '\t');
 }
 
+/* A film or a tune the media extension plays, not sent as a file to
+ * keep: opened by its address, it gets a page that plays it. */
+static int media_shown(const char *h)
+{
+	const char *v = header(h, "Content-Disposition");
+	char type[128];
+	size_t n;
+
+	if ((v && !strncasecmp(v, "attachment", 10)) ||
+	    !(v = header(h, "Content-Type")))
+		return 0;
+	n = strcspn(v, "; \t\r\n");
+	snprintf(type, sizeof(type), "%.*s", (int)(n < sizeof(type) ? n :
+		sizeof(type) - 1), v);
+	return (!strncasecmp(type, "video/", 6) ||
+		!strncasecmp(type, "audio/", 6)) && soie_media_can_play(type);
+}
+
 int net_shown(const char *h)
 {
 	const char *v = header(h, "Content-Disposition");
@@ -473,7 +491,7 @@ int net_shown(const char *h)
 	return !*type || !strncasecmp(type, "text/", 5) ||
 		!strncasecmp(type, "image/", 6) || strstr(type, "html") ||
 		strstr(type, "xml") || strstr(type, "json") ||
-		strstr(type, "javascript");
+		strstr(type, "javascript") || media_shown(h);
 }
 
 /*
@@ -757,6 +775,17 @@ static int read_response(struct conn *c, struct response *raw,
 			} else {
 				mode = 0;
 				*reuse = 0;
+			}
+			if (raw->dl && status / 100 == 2 &&
+			    !strcmp(method, "GET") && media_shown(hb)) {
+				/* its page asks for it again, by ranges, as
+				 * it plays: none of its bytes here */
+				*reuse = 0;
+				raw->len = head;
+				raw->body[raw->len] = '\0';
+				raw->cut = 1;
+				free(hb);
+				return 0;
 			}
 			if (raw->dl && status / 100 == 2 && mode != 2 &&
 			    strcmp(method, "HEAD") &&
@@ -1867,6 +1896,54 @@ static int same_origin(const char *a, const char *b)
 	return same;
 }
 
+/*
+ * The caller's headers a redirection to another origin may keep: those
+ * any page may send anywhere. Range above all: a player asks for a
+ * megabyte of a film and, without it, was sent the whole film each
+ * time (archive.org serves its files from other hosts). NULL when
+ * none is left, else to free.
+ */
+static char *safe_headers(const char *h)
+{
+	static const char *const safe[] = { "range", "accept",
+		"accept-language", NULL };
+	const char *e, *colon;
+	char *out, *o;
+	size_t n;
+	int i;
+
+	if (!h || !*h)
+		return NULL;
+	out = o = malloc(2 * strlen(h) + 3);
+	if (!out)
+		abort();
+	for (; *h; h = *e ? e + 1 : e) {
+		e = strchr(h, '\n');
+		if (!e)
+			e = h + strlen(h);
+		colon = memchr(h, ':', (size_t)(e - h));
+		if (!colon)
+			continue;
+		n = (size_t)(colon - h);
+		for (i = 0; safe[i]; i++)
+			if (strlen(safe[i]) == n && !strncasecmp(h, safe[i], n))
+				break;
+		if (!safe[i])
+			continue;
+		memcpy(o, h, (size_t)(e - h));
+		o += e - h;
+		if (o[-1] != '\r')
+			*o++ = '\r';
+		*o++ = '\n';
+	}
+	*o = '\0';
+	if (o == out) {
+		free(out);
+		return NULL;
+	}
+	return out;
+}
+
 static int blocking = 1;
 
 void net_blocking(int on)
@@ -1878,7 +1955,7 @@ int net_fetch(const soie_request *rq, struct response *r)
 {
 	const char *url = rq->url, *method, *body = rq->body;
 	const char *headers = rq->headers;
-	char *cur, *loc;
+	char *cur, *loc, *kept = NULL;
 	soie_response er;
 	struct download *dl = r->dl;
 	int i, nocache = 0;
@@ -1957,6 +2034,7 @@ int net_fetch(const soie_request *rq, struct response *r)
 		if (request(cur, rq, method, st == CACHE_STALE ? cond : headers,
 			    body, rq->body_len, r, &loc)) {
 			free(cur);
+			free(kept);
 			return -1;
 		}
 		if (st == CACHE_STALE && r->status == 304 && !loc) {
@@ -1988,21 +2066,26 @@ int net_fetch(const soie_request *rq, struct response *r)
 				/* only to the web: no file://, no others */
 				free(next);
 				free(cur);
+				free(kept);
 				set_error(r, N_("bad redirection"));
 				return -1;
 			}
 			/* another origin gets none of the caller's headers
-			 * (Authorization...); a page's PUT or DELETE goes
-			 * there only after a preflight, which a redirection
-			 * did not have */
+			 * (Authorization...) but the harmless ones; a page's
+			 * PUT or DELETE goes there only after a preflight,
+			 * which a redirection did not have */
 			if (!same_origin(cur, next)) {
-				headers = NULL;
+				char *k = safe_headers(headers);
+
+				free(kept);
+				headers = kept = k;
 				if (rq->first_party && (r->status == 307 ||
 				    r->status == 308) && strcmp(method, "GET") &&
 				    strcmp(method, "HEAD") &&
 				    strcmp(method, "POST")) {
 					free(next);
 					free(cur);
+					free(kept);
 					set_error(r, N_("bad redirection"));
 					return -1;
 				}
@@ -2021,6 +2104,7 @@ int net_fetch(const soie_request *rq, struct response *r)
 	}
 	snprintf(r->url, sizeof(r->url), "%s", cur);
 	free(cur);
+	free(kept);
 	return 0;
 }
 
