@@ -2600,11 +2600,12 @@ static void paint_box(struct canvas *c, struct box *b, int stacking)
 		/* an image in the curve of its content box; controls
 		 * draw their own */
 		rk = !control(b) && round_clip(c, b, 1, &rsave);
-		if (!text_mask_pass)
+		if (!text_mask_pass && !kw(b->style, P_VISIBILITY, "hidden"))
 			paint_replaced(c, b);
 		if (rk)
 			mask_pop(c, &rsave);
-		paint_outline(c, b, x, y, w, h);
+		if (!kw(b->style, P_VISIBILITY, "hidden"))
+			paint_outline(c, b, x, y, w, h);
 		c->cx0 = cx0;
 		c->cy0 = cy0;
 		c->cx1 = cx1;

@@ -394,7 +394,9 @@ void content_sizes(struct box *b, float *mn, float *mx)
 			*mn = 0;
 		return;
 	}
-	w = spec_width(b, P_WIDTH, -1);
+	/* a cell's width is a wish its content may exceed: the table's
+	 * layout weighs both (column_sizes()), so its content's sizes */
+	w = b->role == R_CELL ? -1 : spec_width(b, P_WIDTH, -1);
 	if (w < 0)
 		w = ratio_width(b, -1);
 	if (w >= 0) {
@@ -1605,6 +1607,32 @@ float box_baseline(const struct box *b, int last)
 		return last ? b->last_baseline : b->baseline;
 	if (b->flags & BF_INLINE_KIDS)
 		return y;
+	if (b->role == R_ROW) {
+		/* a row's (CSS 2 17.5.3): of its baseline-aligned cells,
+		 * else the bottom content edge of its lowest cell (tabs
+		 * that are inline-blocks around a middle-aligned cell
+		 * stand side by side, one line of text or two). The last
+		 * baseline, an inline-block's, is that edge in any case,
+		 * as Firefox */
+		float bot = y;
+		int base = 0;
+
+		for (c = b->first; c; c = c->next) {
+			float k = last ||
+				kw(c->style, P_VERTICAL_ALIGN, "top") ||
+				kw(c->style, P_VERTICAL_ALIGN, "middle") ||
+				kw(c->style, P_VERTICAL_ALIGN, "bottom") ?
+				-1e30f : box_baseline(c, last);
+
+			if (k > -1e29f && (!base || k > y)) {
+				y = k;
+				base = 1;
+			}
+			if (c->y + c->h > bot)
+				bot = c->y + c->h;
+		}
+		return base ? y : bot;
+	}
 	for (c = b->first; c; c = c->next) {
 		float k;
 

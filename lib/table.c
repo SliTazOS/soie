@@ -398,12 +398,26 @@ static void distribute(struct tgrid *g, float W)
 	float room = W - g->hs * (float)(g->ncols + 1);
 	int i, nfree = 0;
 
+	float others = 0, pcts = 0, scale = 1;
+
+	/* percentage columns take their share of the table, of what the
+	 * minimum of the others leaves at most (a 100% cell beside an
+	 * icon's: the table kept its width, the row did not grow out) */
+	for (i = 0; i < g->ncols; i++)
+		if (g->cpct[i] > 0)
+			pcts += room * g->cpct[i] / 100;
+		else
+			others += g->cmin[i];
+	if (pcts > room - others && pcts > 0)
+		scale = room > others ? (room - others) / pcts : 0;
 	for (i = 0; i < g->ncols; i++) {
 		if (g->cpct[i] > 0) {
-			float p = room * g->cpct[i] / 100;
+			float p = room * g->cpct[i] / 100 * scale;
 
 			if (p > g->cmin[i])
 				g->cmin[i] = g->cmax[i] = p;
+			else
+				g->cmax[i] = g->cmin[i];
 			g->cfix[i] = 1;
 		}
 		smin += g->cmin[i];
@@ -543,6 +557,30 @@ void layout_table(struct box *t, float avail)
 	spec = is_auto(st, P_WIDTH) ? -1 : len_val(&st->v[P_WIDTH], avail);
 	if (spec >= 0 && kw(st, P_BOX_SIZING, "border-box"))
 		spec -= t->b[1] + t->b[3] + t->p[1] + t->p[3];
+	if (spec < 0 && avail < 1e6f) {
+		/* automatic width: a percentage column asks for a table
+		 * wide enough for its content to be that share of it, and
+		 * for the other columns to fit in the rest (CSS 2 17.5.2.2;
+		 * all of the room when the percentages leave none) */
+		float pct = 0, rest = 0, sp = g.hs * (float)(g.ncols + 1);
+		float want = 0;
+
+		for (i = 0; i < g.ncols; i++)
+			if (g.cpct[i] > 0) {
+				float p = g.cpct[i] > 100 ? 100 : g.cpct[i];
+
+				pct += p;
+				if (g.cmax[i] * 100 / p > want)
+					want = g.cmax[i] * 100 / p;
+			} else {
+				rest += g.cmax[i];
+			}
+		if (rest > 0)
+			want = pct >= 100 ? avail : rest * 100 / (100 - pct) >
+				want ? rest * 100 / (100 - pct) : want;
+		if (want + sp > mx)
+			mx = want + sp;
+	}
 	if (spec >= 0)
 		W = spec > mn ? spec : mn;
 	else

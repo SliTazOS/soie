@@ -793,6 +793,32 @@ reversed, edit the entry and say why; do not leave stale rules here.
   axes overflowed its index); display: contents counts as a level of
   the box tree's depth limit (200000 nested ones overflowed the
   stack); roman list markers stop at 3999, decimal beyond.
+- Tables, from TP-Link's router pages (0.1.13; the emulator of the
+  Archer VR2100v, a snapshot of its page without scripts rendered by
+  Firefox and by Soie, then reduced). Four things, each common on
+  older sites:
+  a cell's width was its minimum and its maximum whatever it holds
+  (content_sizes() answers a box's given width): a word wider than
+  `width: 130px` ran out of its tab. A cell now gives its content's
+  sizes, the width is weighed by the table's layout as before.
+  A percentage on a cell did not size an automatic table: the menu's
+  `display: table` links, a floated icon and a `width: 100%` cell,
+  were as narrow as their text. The table now asks for the width at
+  which the cell's content is that share of it and the other columns
+  fit in the rest, all of the room when the percentages leave none
+  (CSS 2 17.5.2.2); not in its intrinsic sizes, a shrink-to-fit
+  parent stays as it was.
+  Percentage columns took their share whatever the others need: 100%
+  beside an icon's column made the row wider than the table. They
+  now share what the minimum of the others leaves.
+  A row's baseline was its first cell's text: inline-block tabs
+  around a `vertical-align: middle` cell stood at different heights
+  with one line of text or two. A row's baseline is its
+  baseline-aligned cells', else the bottom content edge of its lowest
+  cell (17.5.3); the last baseline, an inline-block's, is that edge
+  in any case, as Firefox does. tests/layout/table03.dat.
+  Not done: baseline-aligned cells of a row are not aligned on each
+  other.
 
 ## Fonts and text (phase 4)
 

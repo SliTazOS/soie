@@ -16,6 +16,15 @@ each change are in [DECISIONS.md](DECISIONS.md).
   pages.
 
 ### Fixed
+- Tables: a cell's content wider than its `width` widens the column
+  instead of running out; a percentage width on a cell sizes an
+  automatic table (`display: table` menu links with a `width: 100%`
+  cell were as narrow as their text) and no longer pushes the other
+  columns out; an inline-block around a table stands on the bottom of
+  its last row (tabs with a `vertical-align: middle` cell were at
+  different heights). TP-Link's router pages now look as in Firefox.
+- `visibility: hidden` hides images and form controls too: a hidden
+  `<select>` still showed its arrow.
 - Requests a page makes (style sheets, scripts, images, XHR, fetch)
   carry a `Referer`, as browsers do by default
   (strict-origin-when-cross-origin): servers that refuse their files
