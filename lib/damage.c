@@ -471,6 +471,7 @@ int soie_layout_damage(soie_node *doc, float *rects, int max)
 		doc->u.doc->damage = dm;
 		return -1;
 	}
+	canvas_damage(doc);
 	/* more than asked: their union */
 	if (!dm->all && dm->n > max && max > 0) {
 		for (i = 1; i < dm->n; i++)

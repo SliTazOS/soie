@@ -1954,6 +1954,8 @@ class Element extends Node {
 		api.setAttr(this, n, str(v));
 		if (n === 'src' && this._loadOnSrc)
 			this._loadOnSrc();
+		if ((n === 'width' || n === 'height') && this._resized)
+			this._resized();
 	}
 	setAttributeNS(ns, n, v) {
 		this.setAttribute(String(n).replace(/^xlink:|^xml:/, ''), v);
@@ -2543,10 +2545,27 @@ Object.defineProperty(HTMLAnchorElement.prototype, 'text', {
 	set(v) { this.textContent = v; },
 });
 
+/* Does el have a listener or a handler for type? */
+function listens(el, type) {
+	const l = el[LISTENERS], h = el[HANDLERS];
+	return !!((l && l[type] && l[type].length) || (h && h[type]) ||
+		api.getAttr(el, 'on' + type) !== null);
+}
+
 html('HTMLImageElement', ['img'], (B) => class extends B {
-	get complete() { return true; }
-	get naturalWidth() { return this.width; }
-	get naturalHeight() { return this.height; }
+	/* false from src set to its load or error; an image no script
+	 * waits for is said loaded (see _loadOnSrc()) */
+	get complete() { return !this._pending && !this._loading; }
+	/* the image's own size once known (a script's load, or the
+	 * page's), else what the layout gave it */
+	get naturalWidth() {
+		const s = this._img || api.c2dSize(this);
+		return s ? s[0] : this._img === false ? 0 : this.width;
+	}
+	get naturalHeight() {
+		const s = this._img || api.c2dSize(this);
+		return s ? s[1] : this._img === false ? 0 : this.height;
+	}
 	get width() {
 		const r = api.rect(this);
 		return r ? Math.round(r[2]) :
@@ -2568,11 +2587,106 @@ html('HTMLImageElement', ['img'], (B) => class extends B {
 		const v = api.getAttr(this, 'src');
 		return v === null ? '' : api.resolve(document.baseURI, v) || v;
 	}
+	/*
+	 * The engine fetches the images it paints, when it paints them.
+	 * One a script waits for (a load or error listener) or draws on
+	 * a canvas is fetched for the script, to tell when it came and
+	 * give its pixels; the others are said loaded at once and cost
+	 * no request (tracking pixels).
+	 */
 	_loadOnSrc() {
-		/* the engine decodes images when it paints: say "loaded" */
-		addTimer(() => dispatch(this, new Event('load')), 0, [], false);
+		const gen = this._gen = (this._gen || 0) + 1;
+		this._img = undefined;
+		this._loading = false;
+		this._pending = true;
+		addTimer(() => {
+			if (gen !== this._gen)
+				return;
+			this._pending = false;
+			if (listens(this, 'load') || listens(this, 'error'))
+				this._load();
+			else if (!this._loading)
+				dispatch(this, new Event('load'));
+		}, 0, [], false);
 	}
-	decode() { return Promise.resolve(); }
+	/* Fetch and decode it now, then load or error; once per src */
+	_load() {
+		const gen = this._gen = this._gen || 1, url = this.src;
+		if (this._loading || this._img !== undefined)
+			return;
+		const done = (size) => {
+			if (gen !== this._gen)
+				return;
+			this._loading = false;
+			this._img = size || false;
+			dispatch(this, new Event(size ? 'load' : 'error'));
+		};
+		this._loading = true;
+		const local = url && /^(data|blob):/i.test(url) && localURL(url);
+		if (!url || local || /^(data|blob):/i.test(url)) {
+			/* bytes the page has already */
+			addTimer(() => done(local && local.body.length ?
+				api.c2dImage(this, bufferOf(local.body)) : null), 0, [],
+				false);
+			return;
+		}
+		/* as browsers do: no-cors with credentials, or CORS when the
+		 * crossorigin attribute asks (R_INCLUDE 2, R_NO_CORS 4) */
+		const co = api.getAttr(this, 'crossorigin');
+		const mode = co === null ? 6 : /^use-credentials$/i.test(co) ? 2 : 0;
+		const id = api.requestAsync('GET', url, null, null, mode, true);
+		out.set(id, (ok) => done(ok ? api.c2dImage(this, id) : null));
+	}
+	/*
+	 * A canvas is to draw it. An image the page shows is the engine's:
+	 * where its bytes came from is not known there (a redirection may
+	 * have left the origin), so a canvas that draws it may not be
+	 * read back. One a script may read (of the page's origin, or with
+	 * a crossorigin attribute and the server's consent) is asked for
+	 * again, here and now: the HTTP cache has it as a rule. Once a src.
+	 */
+	_own() {
+		const url = this.src;
+		if (this._img !== undefined || this._loading || this._pending ||
+		    this._asked === url || !url || /^data:/i.test(url) ||
+		    !api.c2dSize(this))
+			return;
+		this._asked = url;
+		let body = null;
+		if (/^blob:/i.test(url)) {
+			const l = localURL(url);
+			body = l && bufferOf(l.body);
+		} else {
+			const co = api.getAttr(this, 'crossorigin');
+			let same = false;
+			try {
+				same = new URL(url).origin === location.origin;
+			} catch (e) {}
+			if (co === null && !same)
+				return;
+			const r = api.request('GET', url, null, null, co === null ? 6 :
+				/^use-credentials$/i.test(co) ? 2 : 0);
+			if (r && !r.opaque && r.status >= 200 && r.status <= 299)
+				body = r.body;
+		}
+		const size = body && body.byteLength ?
+			api.c2dImage(this, body) : null;
+		if (size)
+			this._img = size;
+	}
+	/* decode(): for a script that draws it next */
+	decode() {
+		if (this._img === undefined && !api.c2dSize(this) && this.src)
+			this._load();
+		if (!this._loading)
+			return this._img === false ? Promise.reject(new DOMException(
+				'not an image', 'EncodingError')) : Promise.resolve();
+		return new Promise((ok, no) => {
+			this.addEventListener('load', () => ok(), { once: true });
+			this.addEventListener('error', () => no(new DOMException(
+				'not an image', 'EncodingError')), { once: true });
+		});
+	}
 });
 reflect(HTMLImageElement, ['alt', 'srcset', 'sizes', 'crossOrigin',
 	'useMap', 'loading', 'decoding', 'referrerPolicy', 'name']);
@@ -2990,12 +3104,912 @@ html('HTMLIFrameElement', ['iframe'], (B) => class extends B {
 reflect(HTMLIFrameElement, ['src'], 'url');
 reflect(HTMLIFrameElement, ['name', 'width', 'height', 'allow',
 	'loading', 'srcdoc', 'referrerPolicy']);
+/*
+ * The 2D canvas. C holds each canvas' bitmap, path, clip and transform
+ * and draws (api.c2d(), soie/canvas.h); the rest of the context's
+ * state lives here, where save() and restore() copy it, and is told to
+ * C before a call that draws when it changed.
+ */
+const C2D = { RESET: 0, SAVE: 1, RESTORE: 2, TRANSFORM: 3, STATE: 4, COLOR: 5,
+	GRADIENT: 6, BEGIN: 7, MOVE: 8, LINE: 9, QUAD: 10, CUBIC: 11, ARC: 12,
+	ARC_TO: 13, RECT: 14, ROUND_RECT: 15, CLOSE: 16, FILL: 17, STROKE: 18,
+	CLIP: 19, CLEAR_RECT: 20, FILL_RECT: 21, STROKE_RECT: 22, IN_PATH: 23,
+	IN_STROKE: 24, SWAP_PATH: 25, TAINTED: 26 };
+const C2D_OPS = ['source-over', 'source-in', 'source-out', 'source-atop',
+	'destination-over', 'destination-in', 'destination-out',
+	'destination-atop', 'lighter', 'copy', 'xor', 'multiply', 'screen',
+	'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn',
+	'hard-light', 'soft-light', 'difference', 'exclusion', 'hue',
+	'saturation', 'color', 'luminosity'];
+const C2D_CAPS = ['butt', 'round', 'square'];
+const C2D_JOINS = ['miter', 'round', 'bevel'];
+const C2D_ALIGNS = ['start', 'end', 'left', 'right', 'center'];
+const C2D_BASELINES = ['alphabetic', 'top', 'hanging', 'middle',
+	'ideographic', 'bottom'];
+const C2D_KEY = Symbol('2d');
+const finite = (...a) => a.every(Number.isFinite);
+
+/* A color for C and as fillStyle reads back: "#rrggbb", or rgba() */
+const c2dColors = new Map();
+function c2dColor(el, v) {
+	v = String(v);
+	let c = c2dColors.get(v);
+	if (c !== undefined)
+		return c;
+	const n = api.c2dColor(el, v);
+	if (n === null) {
+		c = null;
+	} else {
+		const a = n & 255, h = (x) => (x < 16 ? '0' : '') + x.toString(16);
+		let t = Math.round(a / 255 * 100) / 100;
+		if (Math.round(t * 255) !== a)
+			t = Math.round(a / 255 * 1000) / 1000;
+		c = { n, css: a === 255 ? '#' + h(n >>> 24) + h(n >>> 16 & 255) +
+			h(n >>> 8 & 255) : 'rgba(' + (n >>> 24) + ', ' +
+			(n >>> 16 & 255) + ', ' + (n >>> 8 & 255) + ', ' + t + ')' };
+	}
+	/* currentcolor is each canvas' own */
+	if (!/currentcolor/i.test(v)) {
+		if (c2dColors.size > 500)
+			c2dColors.clear();
+		c2dColors.set(v, c);
+	}
+	return c;
+}
+const C2D_BLACK = { n: 255, css: '#000000' };
+const C2D_CLEAR = { n: 0, css: 'rgba(0, 0, 0, 0)' };
+
+/* a b c d e f, as CSS's matrix(): m then t */
+function c2dMul(m, t) {
+	return [m[0] * t[0] + m[2] * t[1], m[1] * t[0] + m[3] * t[1],
+		m[0] * t[2] + m[2] * t[3], m[1] * t[2] + m[3] * t[3],
+		m[0] * t[4] + m[2] * t[5] + m[4], m[1] * t[4] + m[3] * t[5] + m[5]];
+}
+
+class DOMMatrixReadOnly {
+	constructor(init) {
+		let v = [1, 0, 0, 1, 0, 0];
+		if (Array.isArray(init) || ArrayBuffer.isView(init)) {
+			if (init.length === 6)
+				v = Array.from(init, Number);
+			else if (init.length === 16)
+				v = [init[0], init[1], init[4], init[5], init[12],
+					init[13]].map(Number);
+			else
+				throw new TypeError('6 or 16 numbers make a matrix');
+		} else if (init && typeof init === 'object') {
+			v = c2dInit(init);
+		}
+		[this.a, this.b, this.c, this.d, this.e, this.f] = v;
+	}
+	get m11() { return this.a; }
+	get m12() { return this.b; }
+	get m21() { return this.c; }
+	get m22() { return this.d; }
+	get m41() { return this.e; }
+	get m42() { return this.f; }
+	get is2D() { return true; }
+	get isIdentity() {
+		return this.a === 1 && !this.b && !this.c && this.d === 1 &&
+			!this.e && !this.f;
+	}
+	_v() { return [this.a, this.b, this.c, this.d, this.e, this.f]; }
+	multiply(o) { return new DOMMatrix(c2dMul(this._v(), c2dInit(o))); }
+	translate(x = 0, y = 0) {
+		return new DOMMatrix(c2dMul(this._v(), [1, 0, 0, 1, +x, +y]));
+	}
+	scale(x = 1, y = x) {
+		return new DOMMatrix(c2dMul(this._v(), [+x, 0, 0, +y, 0, 0]));
+	}
+	rotate(deg = 0) {
+		const r = deg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+		return new DOMMatrix(c2dMul(this._v(), [c, s, -s, c, 0, 0]));
+	}
+	inverse() {
+		const [a, b, c, d, e, f] = this._v(), det = a * d - b * c;
+		if (!det)
+			return new DOMMatrix([NaN, NaN, NaN, NaN, NaN, NaN]);
+		return new DOMMatrix([d / det, -b / det, -c / det, a / det,
+			(c * f - d * e) / det, (b * e - a * f) / det]);
+	}
+	transformPoint(p = {}) {
+		const x = +p.x || 0, y = +p.y || 0;
+		return { x: this.a * x + this.c * y + this.e,
+			y: this.b * x + this.d * y + this.f, z: 0, w: 1 };
+	}
+	toFloat32Array() { return new Float32Array(this._m16()); }
+	toFloat64Array() { return new Float64Array(this._m16()); }
+	_m16() {
+		return [this.a, this.b, 0, 0, this.c, this.d, 0, 0, 0, 0, 1, 0,
+			this.e, this.f, 0, 1];
+	}
+	toString() { return 'matrix(' + this._v().join(', ') + ')'; }
+}
+class DOMMatrix extends DOMMatrixReadOnly {}
+/* A DOMMatrixInit's six numbers */
+function c2dInit(o = {}) {
+	const n = (a, b, d) => o[a] !== undefined ? +o[a] :
+		o[b] !== undefined ? +o[b] : d;
+	return [n('a', 'm11', 1), n('b', 'm12', 0), n('c', 'm21', 0),
+		n('d', 'm22', 1), n('e', 'm41', 0), n('f', 'm42', 0)];
+}
+
+class CanvasGradient {
+	constructor(key, el, kind, geom) {
+		if (key !== C2D_KEY)
+			throw new TypeError('Illegal constructor');
+		this._el = el;
+		this._kind = kind;
+		this._geom = geom;
+		this._stops = [];
+		this._v = 0;
+	}
+	addColorStop(offset, color) {
+		offset = +offset;
+		if (!(offset >= 0 && offset <= 1))
+			throw new DOMException('offset out of 0 to 1',
+				'IndexSizeError');
+		const c = c2dColor(this._el, color);
+		if (!c)
+			throw new DOMException('not a color', 'SyntaxError');
+		/* by offset, in the order given when equal */
+		let i = this._stops.length;
+		while (i > 0 && this._stops[i - 1][0] > offset)
+			i--;
+		this._stops.splice(i, 0, [offset, c.n >>> 24, c.n >>> 16 & 255,
+			c.n >>> 8 & 255, c.n & 255]);
+		this._v++;
+	}
+}
+
+class CanvasPattern {
+	constructor(key, src, rep) {
+		if (key !== C2D_KEY)
+			throw new TypeError('Illegal constructor');
+		this._src = src;
+		this._rep = rep;
+	}
+	setTransform() {}
+}
+
+/* What measureText() gives: plain numbers, but the ink's box, which
+ * costs the glyphs' outlines and is asked for when read */
+class TextMetrics {
+	_ink(i) { return (this._box || (this._box = this._get()))[i]; }
+	get actualBoundingBoxLeft() { return this._ink(0); }
+	get actualBoundingBoxRight() { return this._ink(1); }
+	get actualBoundingBoxAscent() { return this._ink(2); }
+	get actualBoundingBoxDescent() { return this._ink(3); }
+}
+
+class ImageData {
+	constructor(a, b, c) {
+		if (a instanceof Uint8ClampedArray) {
+			const w = b >>> 0, n = a.length / 4;
+			if (!n || n % 1)
+				throw new DOMException('not four bytes a pixel',
+					'InvalidStateError');
+			const h = c === undefined ? n / w : c >>> 0;
+			if (!w || n % w || h !== n / w)
+				throw new DOMException('not width x height pixels',
+					'IndexSizeError');
+			this._set(a, w, h);
+		} else {
+			const w = a >>> 0, h = b >>> 0;
+			if (!w || !h)
+				throw new DOMException('no pixels', 'IndexSizeError');
+			if (w * h > 64 << 20)
+				throw new RangeError('too many pixels');
+			this._set(new Uint8ClampedArray(w * h * 4), w, h);
+		}
+	}
+	_set(data, width, height) {
+		for (const [k, value] of Object.entries({ data, width, height,
+			colorSpace: 'srgb' }))
+			Object.defineProperty(this, k, { value, enumerable: true });
+	}
+}
+
+/* A path's calls, the same for a context (drawn at once: _op() is C)
+ * and a Path2D (kept: _op() notes them) */
+const pathMethods = {
+	closePath() { this._op(C2D.CLOSE); },
+	moveTo(x, y) { this._op(C2D.MOVE, +x, +y); },
+	lineTo(x, y) { this._op(C2D.LINE, +x, +y); },
+	quadraticCurveTo(a, b, x, y) { this._op(C2D.QUAD, +a, +b, +x, +y); },
+	bezierCurveTo(a, b, c, d, x, y) {
+		this._op(C2D.CUBIC, +a, +b, +c, +d, +x, +y);
+	},
+	rect(x, y, w, h) { this._op(C2D.RECT, +x, +y, +w, +h); },
+	arcTo(a, b, c, d, r) {
+		if (finite(+a, +b, +c, +d, +r) && r < 0)
+			throw new DOMException('negative radius', 'IndexSizeError');
+		this._op(C2D.ARC_TO, +a, +b, +c, +d, +r);
+	},
+	arc(x, y, r, a0, a1, ccw) {
+		if (finite(+x, +y, +r, +a0, +a1) && r < 0)
+			throw new DOMException('negative radius', 'IndexSizeError');
+		this._op(C2D.ARC, +x, +y, +r, +r, 0, +a0, +a1, ccw ? 1 : 0);
+	},
+	ellipse(x, y, rx, ry, rot, a0, a1, ccw) {
+		if (finite(+x, +y, +rx, +ry, +rot, +a0, +a1) && (rx < 0 || ry < 0))
+			throw new DOMException('negative radius', 'IndexSizeError');
+		this._op(C2D.ARC, +x, +y, +rx, +ry, +rot, +a0, +a1, ccw ? 1 : 0);
+	},
+	roundRect(x, y, w, h, radii = 0) {
+		/* each a number or a point: [x, y] */
+		let r = Array.from(Array.isArray(radii) ? radii : [radii], (v) =>
+			typeof v === 'object' && v ? [v.x === undefined ? 0 : +v.x,
+				v.y === undefined ? 0 : +v.y] : [+v, +v]);
+		if (!r.length || r.length > 4)
+			throw new RangeError('1 to 4 radii');
+		if (r.some((v) => v[0] < 0 || v[1] < 0))
+			throw new RangeError('negative radius');
+		/* top left, top right, bottom right, bottom left */
+		r = r.length === 1 ? [r[0], r[0], r[0], r[0]] :
+			r.length === 2 ? [r[0], r[1], r[0], r[1]] :
+			r.length === 3 ? [r[0], r[1], r[2], r[1]] : r;
+		this._op(C2D.ROUND_RECT, +x, +y, +w, +h, ...r.flat());
+	},
+};
+
+/* An SVG path's data as path calls on p */
+function svgPath(p, d) {
+	const re = /([MmLlHhVvCcSsQqTtAaZz])|([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)/g;
+	const need = { m: 2, l: 2, h: 1, v: 1, c: 6, s: 4, q: 4, t: 2, a: 7, z: 0 };
+	let cmd = '', a = [], x = 0, y = 0, sx = 0, sy = 0, px = 0, py = 0,
+		last = '', m;
+	const run = () => {
+		const k = cmd.toLowerCase(), rel = cmd === k && k !== 'z';
+		const ox = rel ? x : 0, oy = rel ? y : 0;
+		if (k === 'm') {
+			p.moveTo(x = sx = a[0] + ox, y = sy = a[1] + oy);
+			cmd = rel ? 'l' : 'L';
+		} else if (k === 'l') {
+			p.lineTo(x = a[0] + ox, y = a[1] + oy);
+		} else if (k === 'h') {
+			p.lineTo(x = a[0] + ox, y);
+		} else if (k === 'v') {
+			p.lineTo(x, y = a[0] + oy);
+		} else if (k === 'c' || k === 's') {
+			const s = k === 's';
+			const x1 = s ? (/[cs]/.test(last) ? 2 * x - px : x) : a[0] + ox;
+			const y1 = s ? (/[cs]/.test(last) ? 2 * y - py : y) : a[1] + oy;
+			const i = s ? 0 : 2;
+			px = a[i] + ox;
+			py = a[i + 1] + oy;
+			p.bezierCurveTo(x1, y1, px, py, x = a[i + 2] + ox,
+				y = a[i + 3] + oy);
+		} else if (k === 'q' || k === 't') {
+			const t = k === 't';
+			px = t ? (/[qt]/.test(last) ? 2 * x - px : x) : a[0] + ox;
+			py = t ? (/[qt]/.test(last) ? 2 * y - py : y) : a[1] + oy;
+			const i = t ? 0 : 2;
+			p.quadraticCurveTo(px, py, x = a[i] + ox, y = a[i + 1] + oy);
+		} else if (k === 'a') {
+			svgArc(p, x, y, a[0], a[1], a[2], a[3], a[4], a[5] + ox,
+				a[6] + oy);
+			x = a[5] + ox;
+			y = a[6] + oy;
+		} else if (k === 'z') {
+			p.closePath();
+			x = sx;
+			y = sy;
+		}
+		last = k;
+		a = [];
+	};
+	while ((m = re.exec(d))) {
+		if (m[1]) {
+			cmd = m[1];
+			a = [];
+			if (/z/i.test(cmd))
+				run();
+		} else if (cmd) {
+			a.push(+m[2]);
+			if (a.length === need[cmd.toLowerCase()])
+				run();
+		}
+	}
+}
+
+/* SVG's arc from (x0, y0) to (x, y) as an ellipse() (SVG 2, B.2.4) */
+function svgArc(p, x0, y0, rx, ry, rot, large, sweep, x, y) {
+	rx = Math.abs(rx);
+	ry = Math.abs(ry);
+	if (!rx || !ry || (x0 === x && y0 === y)) {
+		p.lineTo(x, y);
+		return;
+	}
+	const phi = rot * Math.PI / 180, cp = Math.cos(phi), sp = Math.sin(phi);
+	const dx = (x0 - x) / 2, dy = (y0 - y) / 2;
+	const x1 = cp * dx + sp * dy, y1 = -sp * dx + cp * dy;
+	const lam = x1 * x1 / (rx * rx) + y1 * y1 / (ry * ry);
+	if (lam > 1) {
+		rx *= Math.sqrt(lam);
+		ry *= Math.sqrt(lam);
+	}
+	let sq = (rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1) /
+		(rx * rx * y1 * y1 + ry * ry * x1 * x1);
+	sq = sq < 0 ? 0 : Math.sqrt(sq);
+	if (!!large === !!sweep)
+		sq = -sq;
+	const cx1 = sq * rx * y1 / ry, cy1 = -sq * ry * x1 / rx;
+	const cx = cp * cx1 - sp * cy1 + (x0 + x) / 2;
+	const cy = sp * cx1 + cp * cy1 + (y0 + y) / 2;
+	const a0 = Math.atan2((y1 - cy1) / ry, (x1 - cx1) / rx);
+	const a1 = Math.atan2((-y1 - cy1) / ry, (-x1 - cx1) / rx);
+	p.ellipse(cx, cy, rx, ry, phi, a0, a1, !sweep);
+}
+
+const C2D_XF = -1;	/* in a Path2D: [C2D_XF, matrix, calls] */
+class Path2D {
+	constructor(from) {
+		this._p = [];
+		if (from instanceof Path2D)
+			this._p = from._p.slice();
+		else if (from !== undefined)
+			svgPath(this, String(from));
+	}
+	_op(...a) { this._p.push(a); }
+	addPath(path, m) {
+		if (!(path instanceof Path2D))
+			throw new TypeError('not a Path2D');
+		const t = m === undefined || m === null ? null : c2dInit(m);
+		if (!t)
+			this._p.push(...path._p);
+		else if (finite(...t))
+			this._p.push([C2D_XF, t, path._p.slice()]);
+	}
+}
+Object.assign(Path2D.prototype, pathMethods);
+
+/* p's calls to canvas el, under transform m */
+function c2dReplay(el, calls, m) {
+	for (const k of calls) {
+		if (k[0] === C2D_XF) {
+			const n = c2dMul(m, k[1]);
+			api.c2d(el, C2D.TRANSFORM, ...n);
+			c2dReplay(el, k[2], n);
+			api.c2d(el, C2D.TRANSFORM, ...m);
+		} else {
+			api.c2d(el, ...k);
+		}
+	}
+}
+
+function c2dState() {
+	return { fill: C2D_BLACK, stroke: C2D_BLACK, lineWidth: 1, cap: 0,
+		join: 0, miterLimit: 10, alpha: 1, comp: 0, dashOffset: 0,
+		dash: [], blur: 0, shx: 0, shy: 0, shadow: C2D_CLEAR,
+		smooth: true, quality: 'low', font: '10px sans-serif',
+		align: 'start', baseline: 'alphabetic', direction: 'ltr',
+		m: [1, 0, 0, 1, 0, 0] };
+}
+
+/* the font values C took: one it refuses is asked again, a canvas in
+ * a document without styles refuses them all */
+const c2dFonts = new Set();
+
+class CanvasRenderingContext2D {
+	constructor(key, canvas) {
+		if (key !== C2D_KEY)
+			throw new TypeError('Illegal constructor');
+		this._c = canvas;
+		this._reset();
+	}
+	/* a new state, as the canvas' in C is after its size was set */
+	_reset() {
+		this._s = c2dState();
+		this._saved = [];
+		this._dirty = true;
+		this._told = [null, null];
+		this._toldV = [0, 0];
+	}
+	get canvas() { return this._c; }
+	getContextAttributes() {
+		return { alpha: true, colorSpace: 'srgb', desynchronized: false,
+			willReadFrequently: false };
+	}
+	isContextLost() { return false; }
+	_op(...a) { api.c2d(this._c, ...a); }
+	/* before a call that draws: the state C does not have yet, and
+	 * the paint (which: 0 the fill's, 1 the stroke's) */
+	_sync(which) {
+		const s = this._s, el = this._c;
+		if (this._dirty) {
+			const sh = s.shadow.n;
+			api.c2d(el, C2D.STATE, s.lineWidth, s.cap, s.join,
+				s.miterLimit, s.alpha, s.comp, s.dashOffset, s.blur,
+				s.shx, s.shy, sh >>> 24, sh >>> 16 & 255, sh >>> 8 & 255,
+				sh & 255, s.smooth ? 1 : 0, ...s.dash);
+			this._dirty = false;
+		}
+		if (which === undefined)
+			return;
+		const p = which ? s.stroke : s.fill;
+		if (this._told[which] === p && (p._v === undefined ||
+		    p._v === this._toldV[which]))
+			return;
+		this._told[which] = p;
+		if (p instanceof CanvasGradient) {
+			this._toldV[which] = p._v;
+			api.c2d(el, C2D.GRADIENT, which, p._kind, ...p._geom,
+				...p._stops.flat());
+		} else if (p instanceof CanvasPattern) {
+			/* the source's pixels as they are now; nothing to
+			 * draw: a paint that paints nothing */
+			if (!api.c2dPattern(el, which, p._src, p._rep))
+				api.c2d(el, C2D.COLOR, which, 0, 0, 0, 0);
+		} else {
+			api.c2d(el, C2D.COLOR, which, p.n >>> 24, p.n >>> 16 & 255,
+				p.n >>> 8 & 255, p.n & 255);
+		}
+	}
+
+	save() {
+		const s = this._s;
+		this._saved.push(Object.assign({}, s, { m: s.m.slice() }));
+		api.c2d(this._c, C2D.SAVE);
+	}
+	restore() {
+		if (!this._saved.length)
+			return;
+		this._s = this._saved.pop();
+		this._dirty = true;
+		api.c2d(this._c, C2D.RESTORE);
+		api.c2d(this._c, C2D.TRANSFORM, ...this._s.m);
+	}
+	reset() {
+		api.c2d(this._c, C2D.RESET);
+		this._reset();
+	}
+
+	_setM(m) {
+		if (!finite(...m))
+			return;
+		this._s.m = m;
+		api.c2d(this._c, C2D.TRANSFORM, ...m);
+	}
+	scale(x, y) { this._setM(c2dMul(this._s.m, [+x, 0, 0, +y, 0, 0])); }
+	rotate(a) {
+		const c = Math.cos(a), s = Math.sin(a);
+		this._setM(c2dMul(this._s.m, [c, s, -s, c, 0, 0]));
+	}
+	translate(x, y) { this._setM(c2dMul(this._s.m, [1, 0, 0, 1, +x, +y])); }
+	transform(a, b, c, d, e, f) {
+		this._setM(c2dMul(this._s.m, [+a, +b, +c, +d, +e, +f]));
+	}
+	setTransform(a, b, c, d, e, f) {
+		this._setM(a === undefined ? [1, 0, 0, 1, 0, 0] :
+			typeof a === 'object' && a ? c2dInit(a) :
+			[+a, +b, +c, +d, +e, +f]);
+	}
+	resetTransform() { this._setM([1, 0, 0, 1, 0, 0]); }
+	getTransform() { return new DOMMatrix(this._s.m); }
+
+	get globalAlpha() { return this._s.alpha; }
+	set globalAlpha(v) {
+		v = +v;
+		if (v >= 0 && v <= 1) {
+			this._s.alpha = v;
+			this._dirty = true;
+		}
+	}
+	get globalCompositeOperation() { return C2D_OPS[this._s.comp]; }
+	set globalCompositeOperation(v) {
+		const i = C2D_OPS.indexOf(String(v));
+		if (i >= 0) {
+			this._s.comp = i;
+			this._dirty = true;
+		}
+	}
+	get imageSmoothingEnabled() { return this._s.smooth; }
+	set imageSmoothingEnabled(v) {
+		this._s.smooth = !!v;
+		this._dirty = true;
+	}
+	get imageSmoothingQuality() { return this._s.quality; }
+	set imageSmoothingQuality(v) {
+		if (['low', 'medium', 'high'].includes(v))
+			this._s.quality = v;
+	}
+	get filter() { return 'none'; }
+	set filter(v) {}
+
+	_style(v, old) {
+		if (v instanceof CanvasGradient || v instanceof CanvasPattern)
+			return v;
+		return typeof v === 'string' && c2dColor(this._c, v) || old;
+	}
+	get fillStyle() { return this._s.fill.css || this._s.fill; }
+	set fillStyle(v) { this._s.fill = this._style(v, this._s.fill); }
+	get strokeStyle() { return this._s.stroke.css || this._s.stroke; }
+	set strokeStyle(v) { this._s.stroke = this._style(v, this._s.stroke); }
+	createLinearGradient(x0, y0, x1, y1) {
+		const g = [+x0, +y0, +x1, +y1];
+		if (!finite(...g))
+			throw new TypeError('not finite');
+		return new CanvasGradient(C2D_KEY, this._c, 1, g);
+	}
+	createRadialGradient(x0, y0, r0, x1, y1, r1) {
+		const g = [+x0, +y0, +r0, +x1, +y1, +r1];
+		if (!finite(...g))
+			throw new TypeError('not finite');
+		if (r0 < 0 || r1 < 0)
+			throw new DOMException('negative radius', 'IndexSizeError');
+		return new CanvasGradient(C2D_KEY, this._c, 2, g);
+	}
+	createConicGradient(angle, x, y) {
+		const g = [+angle, +x, +y];
+		if (!finite(...g))
+			throw new TypeError('not finite');
+		return new CanvasGradient(C2D_KEY, this._c, 3, g);
+	}
+	createPattern(image, repetition) {
+		const rep = { '': 3, repeat: 3, 'repeat-x': 1, 'repeat-y': 2,
+			'no-repeat': 0 }[repetition === null ? '' : String(repetition)];
+		if (!c2dSource(image))
+			throw new TypeError('not an image nor a canvas');
+		if (rep === undefined)
+			throw new DOMException('not a repetition', 'SyntaxError');
+		if (!c2dSize(image))
+			return null;
+		return new CanvasPattern(C2D_KEY, image, rep);
+	}
+
+	get shadowOffsetX() { return this._s.shx; }
+	set shadowOffsetX(v) {
+		if (Number.isFinite(v = +v)) {
+			this._s.shx = v;
+			this._dirty = true;
+		}
+	}
+	get shadowOffsetY() { return this._s.shy; }
+	set shadowOffsetY(v) {
+		if (Number.isFinite(v = +v)) {
+			this._s.shy = v;
+			this._dirty = true;
+		}
+	}
+	get shadowBlur() { return this._s.blur; }
+	set shadowBlur(v) {
+		if (Number.isFinite(v = +v) && v >= 0) {
+			this._s.blur = v;
+			this._dirty = true;
+		}
+	}
+	get shadowColor() { return this._s.shadow.css; }
+	set shadowColor(v) {
+		const c = typeof v === 'string' && c2dColor(this._c, v);
+		if (c) {
+			this._s.shadow = c;
+			this._dirty = true;
+		}
+	}
+
+	get lineWidth() { return this._s.lineWidth; }
+	set lineWidth(v) {
+		if (Number.isFinite(v = +v) && v > 0) {
+			this._s.lineWidth = v;
+			this._dirty = true;
+		}
+	}
+	get lineCap() { return C2D_CAPS[this._s.cap]; }
+	set lineCap(v) {
+		const i = C2D_CAPS.indexOf(v);
+		if (i >= 0) {
+			this._s.cap = i;
+			this._dirty = true;
+		}
+	}
+	get lineJoin() { return C2D_JOINS[this._s.join]; }
+	set lineJoin(v) {
+		const i = C2D_JOINS.indexOf(v);
+		if (i >= 0) {
+			this._s.join = i;
+			this._dirty = true;
+		}
+	}
+	get miterLimit() { return this._s.miterLimit; }
+	set miterLimit(v) {
+		if (Number.isFinite(v = +v) && v > 0) {
+			this._s.miterLimit = v;
+			this._dirty = true;
+		}
+	}
+	get lineDashOffset() { return this._s.dashOffset; }
+	set lineDashOffset(v) {
+		if (Number.isFinite(v = +v)) {
+			this._s.dashOffset = v;
+			this._dirty = true;
+		}
+	}
+	setLineDash(a) {
+		a = Array.from(a, Number);
+		if (a.some((v) => !Number.isFinite(v) || v < 0))
+			return;
+		this._s.dash = a.length % 2 ? a.concat(a) : a;
+		this._dirty = true;
+	}
+	getLineDash() { return this._s.dash.slice(); }
+
+	get font() { return this._s.font; }
+	set font(v) {
+		v = String(v);
+		if (!c2dFonts.has(v)) {
+			if (!api.c2dText(this._c, 3, v, ''))
+				return;
+			if (c2dFonts.size > 200)
+				c2dFonts.clear();
+			c2dFonts.add(v);
+		}
+		this._s.font = v;
+	}
+	get textAlign() { return this._s.align; }
+	set textAlign(v) {
+		if (C2D_ALIGNS.includes(v))
+			this._s.align = v;
+	}
+	get textBaseline() { return this._s.baseline; }
+	set textBaseline(v) {
+		if (C2D_BASELINES.includes(v))
+			this._s.baseline = v;
+	}
+	get direction() { return this._s.direction; }
+	set direction(v) {
+		if (['ltr', 'rtl', 'inherit'].includes(v))
+			this._s.direction = v;
+	}
+	get letterSpacing() { return '0px'; }
+	set letterSpacing(v) {}
+	get wordSpacing() { return '0px'; }
+	set wordSpacing(v) {}
+	get fontKerning() { return 'auto'; }
+	set fontKerning(v) {}
+	get fontStretch() { return 'normal'; }
+	set fontStretch(v) {}
+	get fontVariantCaps() { return 'normal'; }
+	set fontVariantCaps(v) {}
+	get textRendering() { return 'auto'; }
+	set textRendering(v) {}
+
+	/* fill(), fill(rule), fill(path), fill(path, rule): what runs with
+	 * the given Path2D in the current path's place */
+	_with(path, fn) {
+		if (!(path instanceof Path2D))
+			return fn();
+		const el = this._c;
+		api.c2d(el, C2D.SWAP_PATH);
+		api.c2d(el, C2D.BEGIN);
+		c2dReplay(el, path._p, this._s.m);
+		const r = fn();
+		api.c2d(el, C2D.SWAP_PATH);
+		return r;
+	}
+	beginPath() { api.c2d(this._c, C2D.BEGIN); }
+	fill(a, b) {
+		const rule = a instanceof Path2D ? b : a;
+		this._sync(0);
+		this._with(a, () => api.c2d(this._c, C2D.FILL,
+			rule === 'evenodd' ? 1 : 0));
+	}
+	stroke(path) {
+		this._sync(1);
+		this._with(path, () => api.c2d(this._c, C2D.STROKE));
+	}
+	clip(a, b) {
+		const rule = a instanceof Path2D ? b : a;
+		this._with(a, () => api.c2d(this._c, C2D.CLIP,
+			rule === 'evenodd' ? 1 : 0));
+	}
+	isPointInPath(a, b, c, d) {
+		const [x, y, rule] = a instanceof Path2D ? [b, c, d] : [a, b, c];
+		return !!this._with(a, () => api.c2d(this._c, C2D.IN_PATH, +x, +y,
+			rule === 'evenodd' ? 1 : 0));
+	}
+	isPointInStroke(a, b, c) {
+		const [x, y] = a instanceof Path2D ? [b, c] : [a, b];
+		this._sync();
+		return !!this._with(a, () => api.c2d(this._c, C2D.IN_STROKE,
+			+x, +y));
+	}
+	drawFocusIfNeeded() {}
+
+	clearRect(x, y, w, h) {
+		api.c2d(this._c, C2D.CLEAR_RECT, +x, +y, +w, +h);
+	}
+	fillRect(x, y, w, h) {
+		this._sync(0);
+		api.c2d(this._c, C2D.FILL_RECT, +x, +y, +w, +h);
+	}
+	strokeRect(x, y, w, h) {
+		this._sync(1);
+		api.c2d(this._c, C2D.STROKE_RECT, +x, +y, +w, +h);
+	}
+
+	/* textAlign for C: 0 left, 1 center, 2 right */
+	_align() {
+		const s = this._s, rtl = s.direction === 'rtl';
+		return s.align === 'center' ? 1 : (s.align === 'right' ||
+			s.align === (rtl ? 'start' : 'end')) ? 2 : 0;
+	}
+	_text(how, text, x, y, max) {
+		const s = this._s, al = this._align();
+		/* a maximum that is no width draws nothing */
+		if (how < 2 && max !== undefined && !(max > 0))
+			return null;
+		if (how < 2)
+			this._sync(how);
+		return api.c2dText(this._c, how, s.font,
+			String(text).replace(/[\t\n\f\r]/g, ' '), +x, +y,
+			max === undefined ? 0 : +max, al,
+			C2D_BASELINES.indexOf(s.baseline));
+	}
+	fillText(text, x, y, max) { this._text(0, text, x, y, max); }
+	strokeText(text, x, y, max) { this._text(1, text, x, y, max); }
+	measureText(text) {
+		const m = this._text(2, text, 0, 0) || [0, 0, 0, 0, 0, 0, 0, 0];
+		const t = new TextMetrics();
+		/* m[5]: the alphabetic baseline under the point; m[6] and
+		 * m[7]: the em box above and below that baseline */
+		const s = this._s, font = s.font, base = s.baseline, el = this._c;
+		const al = this._align();
+		text = String(text);
+		t._get = () => api.c2dText(el, 4, font, text, 0, 0, 0, al,
+			C2D_BASELINES.indexOf(base)) || [0, 0, 0, 0];
+		const v = { width: m[0], fontBoundingBoxAscent: m[3],
+			fontBoundingBoxDescent: m[4],
+			emHeightAscent: m[6] - m[5], emHeightDescent: m[7] + m[5],
+			hangingBaseline: m[6] * 0.8 - m[5],
+			alphabeticBaseline: -m[5],
+			ideographicBaseline: -m[7] - m[5] };
+		for (const [k, value] of Object.entries(v))
+			Object.defineProperty(t, k, { value, enumerable: true });
+		return t;
+	}
+
+	drawImage(image, ...a) {
+		if (!c2dSource(image))
+			throw new TypeError('not an image nor a canvas');
+		a = a.map(Number);
+		const size = c2dSize(image);
+		if (!size)
+			return;
+		if (a.length < 2 || !finite(...a))
+			return;
+		const r = a.length >= 8 ? a.slice(0, 8) : [0, 0, size[0], size[1],
+			a[0], a[1], a.length >= 4 ? a[2] : size[0],
+			a.length >= 4 ? a[3] : size[1]];
+		this._sync();
+		api.c2dDraw(this._c, image, ...r);
+	}
+
+	createImageData(a, b) {
+		if (a instanceof ImageData)
+			return new ImageData(a.width, a.height);
+		if (!finite(+a, +b))
+			throw new TypeError('not finite');
+		if (!(a | 0) || !(b | 0))
+			throw new DOMException('no pixels', 'IndexSizeError');
+		return new ImageData(Math.abs(a | 0), Math.abs(b | 0));
+	}
+	getImageData(x, y, w, h) {
+		x |= 0;
+		y |= 0;
+		w |= 0;
+		h |= 0;
+		if (!w || !h)
+			throw new DOMException('no pixels', 'IndexSizeError');
+		if (w < 0) {
+			x += w;
+			w = -w;
+		}
+		if (h < 0) {
+			y += h;
+			h = -h;
+		}
+		const b = api.c2dGet(this._c, x, y, w, h);
+		if (b === null)
+			throw new DOMException('the canvas has pixels of another ' +
+				'origin', 'SecurityError');
+		return new ImageData(new Uint8ClampedArray(b), w, h);
+	}
+	putImageData(d, x, y, ...dirty) {
+		if (!(d instanceof ImageData))
+			throw new TypeError('not an ImageData');
+		const a = [d.data.buffer, d.data.byteOffset, d.width, d.height,
+			x | 0, y | 0];
+		if (dirty.length >= 4)
+			a.push(dirty[0] | 0, dirty[1] | 0, dirty[2] | 0, dirty[3] | 0);
+		api.c2dPut(this._c, ...a);
+	}
+}
+Object.assign(CanvasRenderingContext2D.prototype, pathMethods);
+for (const k of Object.keys(pathMethods))
+	Object.defineProperty(CanvasRenderingContext2D.prototype, k,
+		{ enumerable: false });
+
+/* What drawImage() and createPattern() take */
+function c2dSource(el) {
+	return el instanceof HTMLImageElement ||
+		el instanceof HTMLCanvasElement;
+}
+/* Its size when it has pixels now, else null; an image not asked for
+ * yet is, for a later call */
+function c2dSize(el) {
+	if (el instanceof HTMLImageElement)
+		el._own();
+	const s = api.c2dSize(el);
+	if (!s && el instanceof HTMLImageElement)
+		el._load();
+	return s && s[0] > 0 && s[1] > 0 ? s : null;
+}
+
+/* Bytes in base64, for toDataURL() */
+function bytesB64(b) {
+	let out = '', i;
+	for (i = 0; i + 2 < b.length; i += 3) {
+		const n = b[i] << 16 | b[i + 1] << 8 | b[i + 2];
+		out += B64[n >> 18] + B64[n >> 12 & 63] + B64[n >> 6 & 63] +
+			B64[n & 63];
+	}
+	if (i < b.length) {
+		const n = b[i] << 16 | (b[i + 1] || 0) << 8;
+		out += B64[n >> 18] + B64[n >> 12 & 63] +
+			(i + 1 < b.length ? B64[n >> 6 & 63] : '=') + '=';
+	}
+	return out;
+}
+
 html('HTMLCanvasElement', ['canvas'], (B) => class extends B {
-	getContext() { return null; }
-	toDataURL() { return 'data:,'; }
-	toBlob(cb) { cb(null); }
+	getContext(type) {
+		if (String(type) !== '2d')
+			return null;
+		return this._ctx || (this._ctx =
+			new CanvasRenderingContext2D(C2D_KEY, this));
+	}
+	_size(name, dflt) {
+		const v = api.getAttr(this, name);
+		return v !== null && /^[\t\n\f\r ]*\+?\d/.test(v) ?
+			parseInt(v, 10) : dflt;
+	}
+	get width() { return this._size('width', 300); }
+	set width(v) {
+		api.setAttr(this, 'width', String(v >>> 0));
+		this._resized();
+	}
+	get height() { return this._size('height', 150); }
+	set height(v) {
+		api.setAttr(this, 'height', String(v >>> 0));
+		this._resized();
+	}
+	/* its size set, even to what it was: a new bitmap and state */
+	_resized() {
+		api.c2d(this, C2D.RESET);
+		if (this._ctx)
+			this._ctx._reset();
+	}
+	_encode(type, q) {
+		if (api.c2d(this, C2D.TAINTED))
+			throw new DOMException('the canvas has pixels of another ' +
+				'origin', 'SecurityError');
+		const jpeg = /^image\/jpeg$/i.test(type);
+		const b = api.c2dEncode(this, jpeg, typeof q === 'number' ? q : -1);
+		return b && { type: jpeg ? 'image/jpeg' : 'image/png',
+			bytes: new Uint8Array(b) };
+	}
+	toDataURL(type, q) {
+		const f = this._encode(type, q);
+		return f ? 'data:' + f.type + ';base64,' + bytesB64(f.bytes) :
+			'data:,';
+	}
+	toBlob(cb, type, q) {
+		const f = this._encode(type, q);
+		addTimer(() => cb(f ? new Blob([f.bytes], { type: f.type }) :
+			null), 0, [], false);
+	}
 });
-reflect(HTMLCanvasElement, ['width', 'height'], 'int');
 html('HTMLTemplateElement', ['template'], (B) => class extends B {
 	get content() { return api.content(this); }
 });
@@ -7403,6 +8417,8 @@ const globals = {
 	HTMLDocument: Document,
 	Element, SVGElement, SVGSVGElement, MathMLElement, Attr,
 	DOMTokenList, CSSStyleDeclaration, DOMRect, DOMRectReadOnly,
+	DOMMatrix, DOMMatrixReadOnly, CanvasRenderingContext2D,
+	CanvasGradient, CanvasPattern, Path2D, ImageData, TextMetrics,
 	DOMException, MessageChannel, MessagePort, DOMParser, XMLSerializer,
 	TreeWalker, NodeIterator: TreeWalker, Range,
 	NodeList: Array, HTMLCollection: Array, URL, URLSearchParams,

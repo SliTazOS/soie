@@ -112,8 +112,9 @@ int soie_layout_images(soie_node *doc);
  * that way: that element, or NULL when the page is to scroll.
  */
 int soie_element_scroll(soie_node *el, float x, float y);
-/* A number that changes when an element scrolled: what was painted
- * before is to be painted again (its damage is in soie_layout_damage()) */
+/* A number that changes when an element scrolled or a canvas was
+ * drawn on: what was painted before is to be painted again (its damage
+ * is in soie_layout_damage()) */
 unsigned long soie_layout_scrolls(const soie_node *doc);
 int soie_element_scroll_info(const soie_node *el, float *v);
 soie_node *soie_scroll_wheel(soie_node *doc, float x, float y, float dx,

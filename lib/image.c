@@ -516,6 +516,25 @@ const struct image *image_get(soie_node *doc, const char *url)
 	return x->failed ? NULL : x;
 }
 
+/* The image of url when the document has it: nothing is asked for (a
+ * canvas draws what the page shows, a script's image is its own) */
+const struct image *image_have(const soie_node *doc, const char *url)
+{
+	const struct images *im = doc->u.doc->images;
+	const struct image *x = NULL;
+	char *abs;
+	int i;
+
+	if (!im || !url || !*url)
+		return NULL;
+	abs = soie_url_resolve(im->base, url);
+	for (i = 0; i < im->n && !x; i++)
+		if (!strcmp(im->v[i].url, abs) && !im->v[i].failed)
+			x = &im->v[i];
+	free(abs);
+	return x;
+}
+
 /* The images that were on their way are asked for again: those that
  * came are fresh, until the boxes showing them are in the damage
  * (damage_images()). Returns how many are. */
@@ -650,6 +669,13 @@ static const unsigned char *image_pixels(struct image *x)
 		im->pixels -= (size_t)im->v[old].w * (size_t)im->v[old].h * 4;
 	}
 	return x->rgba;
+}
+
+/* im's pixels, straight, decoded now when they were not (a canvas
+ * draws it) */
+const unsigned char *image_rgba(const struct image *im)
+{
+	return image_pixels((struct image *)im);
 }
 
 /* The image of an <img>, <input type=image>, <object> or <embed>. */
@@ -835,6 +861,17 @@ void draw_image(struct canvas *c, const struct image *im, float x, float y,
 				dst[3] = 255;
 				continue;
 			}
+			if (im->premul) {
+				/* blend_px() multiplies by the alpha: the
+				 * straight color back first */
+				if (!o[3])
+					continue;
+				for (k = 0; k < 3; k++) {
+					int v = o[k] * 255 / o[3];
+
+					o[k] = (unsigned char)(v > 255 ? 255 : v);
+				}
+			}
 			if (im->bgr) {
 				k = o[0];
 				o[0] = o[2];
@@ -947,6 +984,19 @@ static void paint_frame(struct canvas *c, const struct box *b)
 		(float)im.h, NULL);
 }
 
+/* A <canvas>: its bitmap fills the content box, as object-fit says */
+static void paint_canvas(struct canvas *c, const struct box *b)
+{
+	struct image im;
+
+	memset(&im, 0, sizeof(im));
+	im.rgba = (unsigned char *)canvas_bitmap(b->node, &im.w, &im.h);
+	if (!im.rgba)
+		return;
+	im.premul = 1;
+	draw_fitted(c, b, &im, NULL);
+}
+
 void paint_replaced(struct canvas *c, const struct box *b)
 {
 	const struct style *st = b->style;
@@ -955,6 +1005,10 @@ void paint_replaced(struct canvas *c, const struct box *b)
 
 	if (!b->node)
 		return;
+	if (b->node->ns == SOIE_NS_HTML && !strcmp(b->node->name, "canvas")) {
+		paint_canvas(c, b);
+		return;
+	}
 	if (b->node->ns == SOIE_NS_HTML && (b->node->tag == TAG_INPUT ||
 	    b->node->tag == TAG_TEXTAREA || b->node->tag == TAG_SELECT)) {
 		const char *t = soie_element_get_attr(b->node, "type");

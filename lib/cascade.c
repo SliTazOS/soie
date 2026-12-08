@@ -144,6 +144,8 @@ struct reg {
 	int inherits;
 };
 
+#define NCFONTS 64	/* canvas font styles kept */
+
 struct styledb {
 	struct env env;
 	struct ucontext vp;		/* viewport units only */
@@ -195,6 +197,8 @@ struct styledb {
 	/* What the rules were built from, to reuse them on a restyle */
 	unsigned sig;
 	unsigned long serial;	/* which rules: boxes keep their styles */
+	struct style *cfonts[NCFONTS];	/* style_font()'s */
+	unsigned cfont;		/* how many took another's place */
 	int sel_flags;		/* SF_*: what changes can reach */
 	int reads_style;	/* a selector tests [style] */
 	int incomplete;		/* a sheet or font comes later: */
@@ -328,6 +332,8 @@ void styledb_free(struct styledb *db)
 	for (i = 0; i < db->nmqs; i++)
 		cvlist_free(&db->mqs[i].q);
 	free(db->mqs);
+	for (i = 0; i < NCFONTS; i++)
+		free(db->cfonts[i]);
 	for (i = 0; i < NBUCKETS; i++) {
 		struct istr *s, *sn;
 		struct style *st, *stn;
@@ -3096,6 +3102,109 @@ const struct style *anon_style(struct styledb *db, const struct style *parent)
 	return db->anon[db->nanon++].style;
 }
 
+/*
+ * The style of a canvas' text: initial values with the `font`
+ * shorthand value font on them, relative sizes and weights against
+ * el's own style, CSS px as the bitmap's pixels whatever the page's
+ * zoom, in opaque white (the canvas colors its text itself). NULL when
+ * font is not a font value, or the document has no styles yet.
+ *
+ * These styles are not interned: a page makes as many as it likes (a
+ * size that grows at every frame). The last NCFONTS are kept, each in
+ * a place of its own that the next one takes over.
+ */
+#define CFONT_MAX 10000
+
+static unsigned long cfont_changes;
+
+const struct style *style_font(const soie_node *el, const char *font)
+{
+	struct styledb *db = el->doc && el->doc->type == SOIE_DOCUMENT ?
+		el->doc->u.doc->styles : NULL;
+	const struct style *parent = el->type == SOIE_ELEMENT ?
+		el->u.el.style : NULL;
+	struct svec d = { NULL, 0, 0 };
+	struct color white;
+	struct style s;
+	struct cctx c;
+	int i, pass, ok = 0;
+
+	if (!db)
+		return NULL;
+	memset(&white, 0, sizeof(white));
+	white.space = CS_RGB_LEGACY;
+	white.c[0] = white.c[1] = white.c[2] = 255;
+	white.alpha = 1;
+	parse_declaration("font", css_cached_values(font), 0, &d);
+	/* what the shorthand leaves out is initial, as s is already;
+	 * inherit, unset or var() as the value: not for a canvas */
+	for (i = 0; i < d.n; i++)
+		if (d.v[i].type != SV_VALUE && d.v[i].type != SV_INITIAL)
+			break;
+	if (i < d.n) {
+		svec_free(&d);
+		return NULL;
+	}
+	s = *anon_style(db, NULL);
+	memset(&c, 0, sizeof(c));
+	c.db = db;
+	c.parent = parent;
+	c.self = &s;
+	c.u = db->vp;
+	c.u.zoom = 1;
+	c.u.em = parent ? parent->v[P_FONT_SIZE].u.len.px /
+		(db->vp.zoom > 0 ? db->vp.zoom : 1) : 10;
+	c.u.ex = c.u.ch = c.u.em / 2;
+	c.u.rem = 16;
+	/* the size first: the others' em is the font's own */
+	for (pass = 0; pass < 2; pass++)
+		for (i = 0; i < d.n; i++) {
+			int p = d.v[i].prop;
+
+			if ((p == P_FONT_SIZE) == pass ||
+			    d.v[i].type != SV_VALUE)
+				continue;
+			compute_value(p, &d.v[i], &c, &s.v[p]);
+			if (p == P_FONT_SIZE) {
+				c.u.em = s.v[p].u.len.px;
+				c.u.ex = c.u.ch = c.u.em / 2;
+				ok = 1;
+			}
+		}
+	svec_free(&d);
+	if (!ok)
+		return NULL;
+	/* a size no bitmap holds a glyph of */
+	if (!(s.v[P_FONT_SIZE].u.len.px <= CFONT_MAX))
+		s.v[P_FONT_SIZE].u.len.px = CFONT_MAX;
+	s.v[P_COLOR].kw = 0;
+	s.v[P_COLOR].u.color = db_color(db, &white);
+	s.chain = NULL;
+	s.hash = hash_words(s.v, sizeof(s.v), 2166136261u);
+	for (i = 0; i < NCFONTS && db->cfonts[i]; i++)
+		if (db->cfonts[i]->hash == s.hash &&
+		    !memcmp(db->cfonts[i]->v, s.v, sizeof(s.v)))
+			return db->cfonts[i];
+	if (i == NCFONTS) {
+		/* the oldest gives its place: what was kept under its
+		 * address is not true any more */
+		i = db->cfont++ % NCFONTS;
+		cfont_changes++;
+		width_cache_clear();
+	} else {
+		db->cfonts[i] = xmalloc(sizeof(s));
+	}
+	*db->cfonts[i] = s;
+	return db->cfonts[i];
+}
+
+/* Counts the canvas font styles that changed in place: a style kept
+ * from style_font() is good while this is the same */
+unsigned long style_font_changes(void)
+{
+	return cfont_changes;
+}
+
 /* Entry points */
 
 static void parse_initial(void)
@@ -3834,8 +3943,15 @@ int soie_style_document(soie_node *doc, const soie_style_options *opts)
 		layout_free(doc->u.doc->layout);
 		doc->u.doc->layout = NULL;
 	}
-	if (db)
+	if (db) {
+		/* the elements out of the tree are not styled again: none
+		 * keeps a style of the rules that go */
+		for (n = doc->u.doc->all; n; n = n->anext)
+			if (n->type == SOIE_ELEMENT)
+				n->u.el.style = n->u.el.before =
+					n->u.el.after = NULL;
 		styledb_free(db);
+	}
 	db = xmalloc(sizeof(*db));
 	memset(db, 0, sizeof(*db));
 	db->serial = ++serials;

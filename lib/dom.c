@@ -1111,6 +1111,7 @@ static void node_free_one(soie_node *n)
 		n->doc->u.doc->target = NULL;
 	switch (n->type) {
 	case SOIE_ELEMENT:
+		canvas_forget(n);
 		for (i = 0; i < n->u.el.nattrs; i++) {
 			free(n->u.el.attrs[i].name);
 			free(n->u.el.attrs[i].value);

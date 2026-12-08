@@ -25,6 +25,7 @@ struct image {
 	 * swapped (bgr). Opaque and in the canvas' order, it is copied
 	 * by rows when drawn at its own size. */
 	int opaque, bgr;
+	int premul;		/* a canvas' bitmap: colors times alpha */
 	/* Large images keep their encoded bytes and are decoded when
 	 * painted, within a budget (see image_pixels()) */
 	unsigned char *data;
@@ -50,6 +51,8 @@ void images_setup(soie_node *doc, soie_fetch_fn fetch, void *data,
 void images_free(struct images *im);
 const struct image *image_get(soie_node *doc, const char *url);
 const struct image *image_for(const soie_node *el);
+const struct image *image_have(const soie_node *doc, const char *url);
+const unsigned char *image_rgba(const struct image *im);
 int images_retry(soie_node *doc);
 void images_shown(soie_node *doc);
 int box_image_fresh(const struct box *b);

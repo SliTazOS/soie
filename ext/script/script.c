@@ -93,6 +93,14 @@ struct sctx {
 	JSValue received;	/* api.received(id, response) */
 	struct job *done;	/* answered, for tick() */
 	int inflight, next_id;
+	/* the bytes of the images asked for (requestAsync's image), kept
+	 * from the scripts: an id each, until c2dImage() decodes them */
+	struct imgres {
+		struct imgres *next;
+		int id, clean;
+		char *data;
+		size_t len;
+	} *images;
 	/* the heap measured last (every 10 s), in 32 MB steps logged */
 	double heap_at;
 	int heap_step;
@@ -379,6 +387,9 @@ static void finalize(JSRuntime *rt, JSValue val)
 	c->wrapped[w->i] = last;
 	((struct wref *)soie_node_user(last))->i = w->i;
 	soie_node_set_user(w->n, NULL);
+	/* a canvas or an image no script holds, in no tree: its bitmap
+	 * is of no use, and it lives as long as the document */
+	soie_canvas_forget(w->n);
 	free(w);
 }
 
@@ -2124,6 +2135,7 @@ struct job {
 	char *origin;		/* the context's, for cors_fetch() */
 	size_t blen;
 	int flags, mode, r;	/* r: cors_fetch()'s */
+	int image;		/* an image for a canvas: see deliver() */
 	soie_response res;
 	struct job *next;	/* in the queue or a context's answers */
 	struct job *anext, *aprev;	/* every job */
@@ -2229,8 +2241,9 @@ static void job_queue(struct job *j)
 	pthread_cond_signal(&jobs_wake);
 }
 
-/* requestAsync(method, url, headers, body, mode): an id, answered by
- * api.received(id, response, null or opaque) from tick() */
+/* requestAsync(method, url, headers, body, mode, image): an id, answered
+ * by api.received(id, response, null or opaque) from tick(); for an
+ * image true or null, its bytes kept here for c2dImage(el, id) */
 static JSValue n_request_async(JSContext *js, JSValueConst this, int argc,
 	JSValueConst *argv)
 {
@@ -2267,6 +2280,7 @@ static JSValue n_request_async(JSContext *js, JSValueConst this, int argc,
 		j->body = body_arg(js, argv[3], &j->blen);
 	if (argc > 4)
 		JS_ToInt32(js, &mode, argv[4]);
+	j->image = argc > 5 && JS_ToBool(js, argv[5]) > 0;
 	/* the script says how (R_*), C what the page's requests carry */
 	j->mode = mode;
 	j->flags = c->host->flags & SOIE_REQ_PAGE;
@@ -2286,6 +2300,27 @@ fail:
 	return JS_EXCEPTION;
 }
 
+/* An image's answer: its bytes stay in C, whether the page may read
+ * them (clean) or not: a canvas draws both, and is tainted by the
+ * second kind */
+static JSValue image_answer(struct sctx *c, struct job *j)
+{
+	struct imgres *r;
+
+	if (j->r < 0 || j->res.status < 200 || j->res.status > 299 ||
+	    !j->res.body || !(r = calloc(1, sizeof(*r))))
+		return JS_NULL;
+	r->id = j->id;
+	r->clean = j->r != R_OPAQUE;
+	r->data = j->res.body;
+	r->len = j->res.len;
+	j->res.body = NULL;
+	j->res.len = 0;
+	r->next = c->images;
+	c->images = r;
+	return JS_TRUE;
+}
+
 /* The answers that came: to the scripts */
 static void deliver(struct sctx *c)
 {
@@ -2300,9 +2335,9 @@ static void deliver(struct sctx *c)
 		next = j->next;
 		c->inflight--;
 		args[0] = JS_NewInt32(c->js, j->id);
-		args[1] = j->r < 0 ? JS_NULL : j->r == R_OPAQUE ?
-			opaque_object(c->js) : response_object(c->js, &j->res,
-			j->url);
+		args[1] = j->image ? image_answer(c, j) : j->r < 0 ? JS_NULL :
+			j->r == R_OPAQUE ? opaque_object(c->js) :
+			response_object(c->js, &j->res, j->url);
 		v = JS_Call(c->js, c->received, JS_UNDEFINED, 2, args);
 		JS_FreeValue(c->js, args[1]);
 		settle(c, v);
@@ -3537,6 +3572,277 @@ static JSValue n_pbkdf2(JSContext *js, JSValueConst this, int argc,
 	return v;
 }
 
+/* Natives: the 2D canvas (soie/canvas.h). dom.js checks what pages
+ * pass and keeps the context's state; these draw. */
+
+/* c2d(el, op, numbers...): one SOIE_CANVAS_* call, its number back */
+static JSValue n_c2d(JSContext *js, JSValueConst this, int argc,
+	JSValueConst *argv)
+{
+	double buf[32], *a = buf, r;
+	int32_t op = 0;
+	int i, n = argc > 2 ? argc - 2 : 0;
+	NODE(0, el);
+
+	(void)this;
+	if (argc < 2 || JS_ToInt32(js, &op, argv[1]))
+		return JS_EXCEPTION;
+	if (n > 32 && !(a = malloc((size_t)n * sizeof(*a))))
+		return JS_ThrowOutOfMemory(js);
+	for (i = 0; i < n; i++)
+		if (JS_ToFloat64(js, &a[i], argv[2 + i])) {
+			if (a != buf)
+				free(a);
+			return JS_EXCEPTION;
+		}
+	/* no memory left for its bitmap: the canvases and images that
+	 * scripts dropped give theirs back when they are collected */
+	if (soie_canvas_starved(el)) {
+		JS_RunGC(JS_GetRuntime(js));
+		soie_canvas_starved(el);
+	}
+	r = soie_canvas_op(el, op, a, n);
+	if (a != buf)
+		free(a);
+	return JS_NewFloat64(js, r);
+}
+
+/* c2dColor(el, css): r, g, b, a packed in a number (r the high byte),
+ * null when css is not a color */
+static JSValue n_c2d_color(JSContext *js, JSValueConst this, int argc,
+	JSValueConst *argv)
+{
+	unsigned char q[4];
+	int ok;
+	NODE(0, el);
+	STR(1, css);
+
+	(void)this;
+	ok = soie_canvas_color(el, css, q);
+	JS_FreeCString(js, css);
+	if (!ok)
+		return JS_NULL;
+	return JS_NewFloat64(js, (double)(((uint32_t)q[0] << 24) |
+		((uint32_t)q[1] << 16) | ((uint32_t)q[2] << 8) | q[3]));
+}
+
+/* c2dText(el, how, font, text, x, y, max, align, baseline): false when
+ * font is no font; how 2 and 4 (measures) give soie_canvas_text()'s
+ * numbers */
+static JSValue n_c2d_text(JSContext *js, JSValueConst this, int argc,
+	JSValueConst *argv)
+{
+	double v[3] = { 0, 0, 0 }, m[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+	int32_t how = 0, align = 0, base = 0;
+	const char *font, *text;
+	size_t len;
+	JSValue a;
+	int i, r;
+	NODE(0, el);
+
+	(void)this;
+	if (argc < 4 || JS_ToInt32(js, &how, argv[1]))
+		return JS_EXCEPTION;
+	for (i = 0; i < 3 && argc > 4 + i; i++)
+		if (JS_ToFloat64(js, &v[i], argv[4 + i]))
+			return JS_EXCEPTION;
+	if (argc > 7)
+		JS_ToInt32(js, &align, argv[7]);
+	if (argc > 8)
+		JS_ToInt32(js, &base, argv[8]);
+	if (!(font = JS_ToCString(js, argv[2])))
+		return JS_EXCEPTION;
+	if (!(text = JS_ToCStringLen(js, &len, argv[3]))) {
+		JS_FreeCString(js, font);
+		return JS_EXCEPTION;
+	}
+	r = soie_canvas_text(el, how, font, text, len, v[0], v[1], v[2], align,
+		base, how == 2 || how == 4 ? m : NULL);
+	JS_FreeCString(js, font);
+	JS_FreeCString(js, text);
+	if (r < 0)
+		return JS_FALSE;
+	if (how != 2 && how != 4)
+		return JS_TRUE;
+	a = JS_NewArray(js);
+	for (i = 0; i < 8; i++)
+		JS_SetPropertyUint32(js, a, (uint32_t)i, JS_NewFloat64(js, m[i]));
+	return a;
+}
+
+/* c2dDraw(el, source, sx, sy, sw, sh, dx, dy, dw, dh): false when the
+ * source has nothing to draw */
+static JSValue n_c2d_draw(JSContext *js, JSValueConst this, int argc,
+	JSValueConst *argv)
+{
+	double r[8];
+	int i;
+	NODE(0, el);
+	NODE(1, src);
+
+	(void)this;
+	for (i = 0; i < 8; i++)
+		if (argc <= 2 + i || JS_ToFloat64(js, &r[i], argv[2 + i]))
+			return JS_EXCEPTION;
+	return JS_NewBool(js, soie_canvas_draw(el, src, r) == 0);
+}
+
+/* c2dSize(source): [width, height] of what it draws as, or null */
+static JSValue n_c2d_size(JSContext *js, JSValueConst this, int argc,
+	JSValueConst *argv)
+{
+	JSValue a;
+	int w, h;
+	NODE(0, el);
+
+	(void)this;
+	if (soie_canvas_size(el, &w, &h))
+		return JS_NULL;
+	a = JS_NewArray(js);
+	JS_SetPropertyUint32(js, a, 0, JS_NewInt32(js, w));
+	JS_SetPropertyUint32(js, a, 1, JS_NewInt32(js, h));
+	return a;
+}
+
+/* c2dPattern(el, which, source, repeat): false when the source has
+ * nothing to draw */
+static JSValue n_c2d_pattern(JSContext *js, JSValueConst this, int argc,
+	JSValueConst *argv)
+{
+	int32_t which = 0, repeat = 3;
+	NODE(0, el);
+	NODE(2, src);
+
+	(void)this;
+	if (JS_ToInt32(js, &which, argv[1]) ||
+	    (argc > 3 && JS_ToInt32(js, &repeat, argv[3])))
+		return JS_EXCEPTION;
+	return JS_NewBool(js, soie_canvas_pattern(el, which, src, repeat) == 0);
+}
+
+/* the pixels one getImageData() or ImageData may hold */
+#define C2D_PIXELS ((int64_t)64 << 20)
+
+/* c2dGet(el, x, y, w, h): an ArrayBuffer of RGBA, null when the canvas
+ * is tainted */
+static JSValue n_c2d_get(JSContext *js, JSValueConst this, int argc,
+	JSValueConst *argv)
+{
+	int32_t r[4];
+	uint8_t *buf;
+	size_t size;
+	int i;
+	NODE(0, el);
+
+	(void)this;
+	for (i = 0; i < 4; i++)
+		if (argc <= 1 + i || JS_ToInt32(js, &r[i], argv[1 + i]))
+			return JS_EXCEPTION;
+	if (r[2] <= 0 || r[3] <= 0 || (int64_t)r[2] * r[3] > C2D_PIXELS)
+		return JS_ThrowRangeError(js, "too many pixels");
+	size = (size_t)r[2] * (size_t)r[3] * 4;
+	if (!(buf = calloc(size, 1)))
+		return JS_ThrowOutOfMemory(js);
+	if (soie_canvas_pixels(el, 0, r[0], r[1], r[2], r[3], buf, NULL)) {
+		free(buf);
+		return JS_NULL;
+	}
+	return JS_NewArrayBuffer(js, buf, size, free_bytes, NULL, 0);
+}
+
+/* c2dPut(el, buffer, offset, w, h, x, y[, dx, dy, dw, dh]): the w x h
+ * RGBA pixels at offset of buffer to x, y, the dirty rect only */
+static JSValue n_c2d_put(JSContext *js, JSValueConst this, int argc,
+	JSValueConst *argv)
+{
+	int32_t r[4], d[4];
+	int64_t off = 0;
+	uint8_t *buf;
+	size_t len;
+	int i;
+	NODE(0, el);
+
+	(void)this;
+	/* the numbers first: converting one may run a script, which may
+	 * free or move the buffer */
+	if (argc < 7 || JS_ToInt64(js, &off, argv[2]))
+		return JS_EXCEPTION;
+	for (i = 0; i < 4; i++)
+		if (JS_ToInt32(js, &r[i], argv[3 + i]))
+			return JS_EXCEPTION;
+	for (i = 0; i < 4 && argc >= 11; i++)
+		if (JS_ToInt32(js, &d[i], argv[7 + i]))
+			return JS_EXCEPTION;
+	if (!(buf = JS_GetArrayBuffer(js, &len, argv[1])))
+		return JS_EXCEPTION;
+	if (off < 0 || r[0] <= 0 || r[1] <= 0 ||
+	    (int64_t)r[0] * r[1] > C2D_PIXELS || (uint64_t)off > len ||
+	    (uint64_t)r[0] * (uint64_t)r[1] * 4 > len - (uint64_t)off)
+		return JS_ThrowRangeError(js, "not that many pixels");
+	soie_canvas_pixels(el, 1, r[2], r[3], r[0], r[1], buf + off,
+		argc >= 11 ? d : NULL);
+	return JS_UNDEFINED;
+}
+
+/* c2dEncode(el, jpeg, quality): the bitmap as a file's bytes, null
+ * when it has none or may not be read */
+static JSValue n_c2d_encode(JSContext *js, JSValueConst this, int argc,
+	JSValueConst *argv)
+{
+	double q = -1;
+	unsigned char *d;
+	size_t len = 0;
+	NODE(0, el);
+
+	(void)this;
+	if (argc > 2)
+		JS_ToFloat64(js, &q, argv[2]);
+	d = soie_canvas_encode(el, argc > 1 && JS_ToBool(js, argv[1]) > 0,
+		q == q ? q : -1, &len);
+	return d ? JS_NewArrayBuffer(js, d, len, free_bytes, NULL, 0) : JS_NULL;
+}
+
+/* c2dImage(el, what): an image for canvases to draw, decoded for el:
+ * from the answer of an image request (what its id), or from bytes the
+ * page has (an ArrayBuffer: a data: or blob: URL's). [width, height],
+ * null when it is no image. */
+static JSValue n_c2d_image(JSContext *js, JSValueConst this, int argc,
+	JSValueConst *argv)
+{
+	struct sctx *c = ctx_of(js);
+	struct imgres **p, *r = NULL;
+	uint8_t *buf;
+	size_t len;
+	int32_t id;
+	int w = 0, h = 0, ok;
+	JSValue a;
+	NODE(0, el);
+
+	(void)this;
+	if (argc > 1 && JS_IsNumber(argv[1])) {
+		if (JS_ToInt32(js, &id, argv[1]))
+			return JS_EXCEPTION;
+		for (p = &c->images; *p && (*p)->id != id; p = &(*p)->next)
+			;
+		if (!(r = *p))
+			return JS_NULL;
+		*p = r->next;
+		ok = !soie_canvas_image(el, r->data, r->len, r->clean, &w, &h);
+		free(r->data);
+		free(r);
+	} else {
+		if (argc < 2 || !(buf = JS_GetArrayBuffer(js, &len, argv[1])))
+			return JS_EXCEPTION;
+		ok = !soie_canvas_image(el, buf, len, 1, &w, &h);
+	}
+	if (!ok)
+		return JS_NULL;
+	a = JS_NewArray(js);
+	JS_SetPropertyUint32(js, a, 0, JS_NewInt32(js, w));
+	JS_SetPropertyUint32(js, a, 1, JS_NewInt32(js, h));
+	return a;
+}
+
 /* What a worker tells its page: a log line, or an uncaught error
  * (error) for its error event */
 static void wk_log(struct wk *w, int kind, const char *text, int error)
@@ -3611,7 +3917,7 @@ static const JSCFunctionListEntry natives[] = {
 	JS_CFUNC_DEF("resolve", 2, n_resolve),
 	JS_CFUNC_DEF("rewritable", 2, n_rewritable),
 	JS_CFUNC_DEF("request", 5, n_request),
-	JS_CFUNC_DEF("requestAsync", 5, n_request_async),
+	JS_CFUNC_DEF("requestAsync", 6, n_request_async),
 	JS_CFUNC_DEF("importScript", 1, n_import_script),
 	JS_CFUNC_DEF("cookie", 1, n_cookie),
 	JS_CFUNC_DEF("storage", 1, n_storage),
@@ -3646,6 +3952,16 @@ static const JSCFunctionListEntry natives[] = {
 	JS_CFUNC_DEF("cloneValue", 1, n_clone_value),
 	JS_CFUNC_DEF("digest", 2, n_digest),
 	JS_CFUNC_DEF("hmac", 3, n_hmac),
+	JS_CFUNC_DEF("c2d", 2, n_c2d),
+	JS_CFUNC_DEF("c2dColor", 2, n_c2d_color),
+	JS_CFUNC_DEF("c2dText", 9, n_c2d_text),
+	JS_CFUNC_DEF("c2dDraw", 10, n_c2d_draw),
+	JS_CFUNC_DEF("c2dSize", 1, n_c2d_size),
+	JS_CFUNC_DEF("c2dPattern", 4, n_c2d_pattern),
+	JS_CFUNC_DEF("c2dGet", 5, n_c2d_get),
+	JS_CFUNC_DEF("c2dPut", 11, n_c2d_put),
+	JS_CFUNC_DEF("c2dEncode", 3, n_c2d_encode),
+	JS_CFUNC_DEF("c2dImage", 2, n_c2d_image),
 	JS_CFUNC_DEF("pbkdf2", 5, n_pbkdf2),
 };
 
@@ -3891,6 +4207,13 @@ static void stop(void *ctx)
 		free(w);
 	}
 	free(c->wrapped);
+	while (c->images) {
+		struct imgres *r = c->images;
+
+		c->images = r->next;
+		free(r->data);
+		free(r);
+	}
 	JS_FreeValue(c->js, c->docw);
 	while (c->nmap--) {
 		free(c->map_from[c->nmap]);

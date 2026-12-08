@@ -69,6 +69,36 @@ extern soie_node *paint_doc;
 extern int paint_no_cull;
 extern unsigned paint_pass;	/* counts the paints: soie_paint() calls */
 
+/* Polygons (svg.c): edges in pixel coordinates, turned down (dir 1 when
+ * drawn downwards, -1 upwards) for the filling; a stroke's segments
+ * are kept as drawn, dir 0 */
+struct edge {
+	float x0, y0, x1, y1;
+	int dir;
+};
+
+struct poly {
+	struct edge *e;
+	int n, cap;
+	float px, py;		/* current point */
+	float sx, sy;		/* subpath start */
+	int flat;		/* horizontal edges are kept: an outline to
+				 * transform, not to fill as it is */
+	int boxed;		/* edges are cut to box: x0 y0 x1 y1, what
+				 * is filled and a pixel around */
+	float box[4];
+	int max;		/* a stroke's outline stops there, 0: never */
+};
+
+void poly_edge(struct poly *p, float x0, float y0, float x1, float y1);
+void poly_seg(struct poly *p, float x0, float y0, float x1, float y1);
+void poly_scan(const struct poly *p, int evenodd, int cx0, int cy0, int cx1,
+	int cy1, int w,
+	void (*row)(void *data, int y, const float *acc, int lo, int hi),
+	void *data);
+void poly_stroke(struct poly *p, const struct poly *segs, float w, int kjoin,
+	int kcap, float miter);
+
 /* The polygon of n points x, y (page coordinates), anti-aliased:
  * marks of form controls (svg.c) */
 void fill_polygon(struct canvas *c, const float *pts, int n,
@@ -92,5 +122,10 @@ void glyph_cache_clear(void);
 void paint_text(struct canvas *c, const struct style *st, const char *s,
 	size_t len, float x, float base);
 void paint_control(struct canvas *c, const struct box *b);
+void blur_line(unsigned char *p, int n, int step, int d, unsigned char *t);
+
+/* The 2D canvases (canvas.c) */
+const unsigned char *canvas_bitmap(const soie_node *el, int *w, int *h);
+void canvas_damage(soie_node *doc);
 
 #endif

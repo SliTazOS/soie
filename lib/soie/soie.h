@@ -18,6 +18,7 @@
 #include "html.h"
 #include "style.h"
 #include "layout.h"
+#include "canvas.h"
 #include "ext.h"
 
 /* Version of the library actually linked, "major.minor.patch". */

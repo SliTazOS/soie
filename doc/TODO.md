@@ -3,7 +3,7 @@
 What comes next, most useful first. Done items leave this list for
 the CHANGELOG; the reasons of a choice go to DECISIONS.md. Measures
 against Firefox: tests/wpt, and screenshots of real sites compared
-by RMSE (the 38 sites survey of 2026-11-03).
+by RMSE (the 38 sites surveys of 2026-11-03 and 2026-12-08).
 
 ## Rendering, in the plan
 
@@ -18,6 +18,37 @@ by RMSE (the 38 sites survey of 2026-11-03).
   through an opaque WindowProxy (payment forms, Turnstile, hCaptcha);
   third-party cookies partitioned by top-level site. Text selection
   inside an iframe.
+- The 2D canvas, what is left: `filter`, `letterSpacing` and
+  `wordSpacing`, `direction: rtl`, `CanvasPattern.setTransform()`,
+  `createImageBitmap()` and `ImageBitmap`, `OffscreenCanvas`, a video
+  frame or an SVG image as the source of `drawImage()`, a dot for a
+  zero-length subpath with round or square caps, wide-gamut color
+  spaces. No WebGL (`getContext('webgl')` is null).
+- The 2D canvas, what differs: a pattern takes its source's pixels
+  when it first paints, not when it is made (a canvas drawn again in
+  between gives the new picture, and the taint comes then: Firefox
+  taints when the pattern is set). Fixing it needs a copy that goes
+  with the pattern, and elements out of the tree live as long as the
+  document.
+- The 2D canvas, what is slow: a path of many lines that each cross
+  the whole bitmap (100,000 random ones: 3.5 s to fill, 7 s to
+  stroke; a million is the limit). poly_scan() sorts every crossing
+  of every sub-row again: an active list kept in x order would not.
+  A clip made when the budget is spent clips nothing. A stroke under
+  a transform that is not a turn and one scale is not cut to the
+  bitmap in the pen's space (coordinates past 10 million are dropped
+  there).
+- WebSocket and EventSource (live pages: chats, tickers, dashboards).
+- IndexedDB (web apps keep their state there; feature tests that find
+  none give up).
+- `Referer` on navigations (links, forms, redirections) with
+  `document.referrer` and `Referrer-Policy`: only the requests a page
+  makes carry one today.
+- CSS animations and transitions that run: a box animated from
+  `opacity: 0` forever stays invisible (mozilla.org's hero, survey
+  R14).
+- `@container` queries, multi-column layout (`columns`), right to
+  left text and `writing-mode`, animated GIFs.
 - Form controls: list boxes (`<select multiple>`, `size` above 1)
   that scroll, show and pick their selected options, a `range` that
   slides, a color picker, date fields.
@@ -33,6 +64,39 @@ by RMSE (the 38 sites survey of 2026-11-03).
   root's `<style>` elements and its adopted sheets order their
   `@layer`s apart. An `on*` handler runs before the listeners added
   before it.
+
+## Rendering, found by the survey of 2026-12-08
+
+Reduced cases and the report: notes/soie-site-survey-2026-12-08. No
+surveyed site was hurt by a missing canvas, WebSocket, IndexedDB,
+`@container`, columns or right to left text: what follows was.
+
+- GitLab's explore page is empty under its breadcrumb (R12), old
+  Reddit's login dialog (a web component from a dynamic `import()`)
+  never shows (R13): causes not found yet, maybe a promise rejected in
+  silence (see `unhandledrejection` below).
+- SVG without a `viewBox`: percentages are taken of 100 x 100
+  (lobste.rs' logo, R1) and an image sized in mm, in, cm or pt is
+  drawn 3.78 times too large (Debian's icons, R2).
+- `position: absolute; display: block` with `left: auto` after inline
+  content is placed at the end of the line instead of under it
+  (debian.org, R3).
+- A flex container stretched by its grid row does not use that height
+  (go.dev, R5).
+- `object-position` is ignored with `object-fit: cover` (R4).
+- `navigator.language` is always en-US while `Accept-Language`
+  follows the locale: a site picks two languages at once (framasoft,
+  R10).
+- Font size keywords: `x-small` is 12 px and `small` 13.33 px, 10 and
+  13 in Firefox (lwn.net, R6).
+- `text-wrap: balance` (R7), `border-image` (linuxfr, R8), ICO images
+  (R9), `SVGAnimatedString` (radio.net throws, R11): not there.
+- Text-heavy pages drift down by 2 to 8 px over a screen (R15; the
+  `normal` line height was ruled out).
+- To look at: Wikipedia's "Appearance" button shown (R16), a narrower
+  consent dialog on DistroWatch (R17), a button that wraps on LinuxFr
+  (R18).
+- Tables: cells of a row aligned on their baselines.
 
 ## Rendering, small
 
@@ -88,8 +152,26 @@ by RMSE (the 38 sites survey of 2026-11-03).
   without the solid fast paths: 18 % slower for a whole page inside
   one.
 
+## Tests and measures
+
+- `xsoie -o` reads the user's own storage (a dark theme chosen on
+  slitaz.org was applied to the survey's shot): it should start with
+  an empty one, as it ignores the settings. It shoots as soon as no
+  timer is pending, 3 s at most (a consent wall that comes later is
+  missed, requests in flight are not waited for), and `-H` counts the
+  34 px bar: an option for the wait, the page's height asked for.
+- More WPT folders than flexbox and grid: css-tables, css-position,
+  css-multicol, css-contain, html/canvas/element.
+- The 55 canvas pages compared with Firefox
+  (notes/soie-canvas-tests, references made by Firefox 153) are not
+  in the tree: only tests/js/canvas.html is. Nor the fuzzer of the
+  canvas API and its ASan and UBSan build (same place, fuzz/): a
+  `make fuzz` would keep the review's net.
+
 ## Release and site
 
 - Retake the site's comparisons with the new version (they show
   0.1.2).
+- The site says "under 60,000 lines of code": tools/loc.sh gives
+  64,422 with the canvas, "under 65,000" at the next release.
 - The wok receipt follows each release tag (x86_64/wok/soie).

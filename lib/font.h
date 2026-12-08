@@ -12,6 +12,8 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_TRUETYPE_TABLES_H
+#include FT_OUTLINE_H
+#include FT_ADVANCES_H
 #ifdef SOIE_HARFBUZZ
 #include <hb.h>
 #include <hb-ft.h>
@@ -68,5 +70,7 @@ struct glyph {
 
 int text_shape(const struct style *st, const char *s, size_t len,
 	const struct glyph **out);
+int glyph_outline(int fi, float size, unsigned id, int bold, int italic,
+	const FT_Outline_Funcs *fn, void *data);
 
 #endif

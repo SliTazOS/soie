@@ -2917,6 +2917,164 @@ MSE, not through an HLS/DASH loader of our own.
   exists. The cost is a runtime and dom.js per iframe (20 ms here, a
   quarter second on an Atom): bytecode built at make time first.
 
+## The 2D canvas
+
+- Charts (Chart.js, ECharts), image croppers, avatars, captchas and
+  feature tests all start with `getContext('2d')`: null made their
+  scripts throw. WebGL stays null, as before.
+- The engine is in libsoie (lib/canvas.c, soie/canvas.h), not in the
+  script extension: the painter shows the bitmap as a replaced
+  element's image, and any front or binding can draw. The script
+  extension adds thin natives (api.c2d*), dom.js builds
+  CanvasRenderingContext2D, CanvasGradient, CanvasPattern, Path2D,
+  ImageData, TextMetrics and DOMMatrix on them.
+- JS keeps the drawing state (styles, line, text, shadow, the
+  matrix): `save()` copies an object, setters check their value as
+  the standard says (what is not one is ignored) and cost no call
+  into C. Before a call that draws, what changed is told to C in one
+  SOIE_CANVAS_STATE, and the paint when it is not the one C has. C
+  keeps the bitmap, the path, the transform and the stack of clips.
+  A Path2D is a list of calls replayed between two
+  SOIE_CANVAS_SWAP_PATH.
+- One way to draw everything: a shape becomes a polygon in bitmap
+  pixels (SVG's filler and stroker, poly_scan() and poly_stroke(),
+  shared), then a coverage mask of 8 bits, then the source (a color,
+  a gradient's 256 colors, a pattern, an image) goes through the
+  mask, the clip and the global alpha by the composite operation.
+  The bitmap is premultiplied RGBA. The operations that change the
+  bitmap where the source is not (source-in, source-out,
+  destination-in, destination-atop, copy) run over the whole clip.
+  Shadows are the mask times the source's alpha, moved and blurred
+  by three box blurs (the painter's blur_line()). One fast path: a
+  `fillRect()` or `clearRect()` on whole pixels, the bulk of what
+  pages draw.
+- A path's points take the transform when they are added, as the
+  standard says; a stroke takes the one of the `stroke()` call. Under
+  a rotation and one scale the pen stays round: the path is stroked
+  as it is, the width scaled. Under any other (`scale(4, 1)`, a skew)
+  the path goes back through the transform less its scale, is
+  stroked there, and the outline comes back through it. A subpath
+  that only returns to its start has two caps, a closed one a join:
+  a segment's `dir` says which (0 for SVG, which decides by where
+  segments meet).
+- Colors times alpha are rounded up and divided back rounded down,
+  as Firefox does: what `getImageData()` returns after
+  `putImageData()` is Firefox's to the unit, and a color that is not
+  black never becomes black.
+- Text: `font` is parsed by the cascade as the CSS shorthand
+  (style_font(): the initial style plus the shorthand, relative sizes
+  against the canvas element's). Upright text at its own size is the
+  painter's glyphs, hinted as the page's text; turned, scaled,
+  squeezed (`maxWidth`) or stroked text is FreeType's outlines
+  (glyph_outline()). `top`, `middle` and `bottom` are the em box's
+  (the font's ascent and descent brought to the font size), `hanging`
+  0.8 of its ascent, the baseline's row the one it falls in: Firefox's
+  placement, measured. The ink box of `measureText()` costs the
+  outlines and is computed when read: chart libraries read `width`
+  thousands of times and nothing else.
+- Images of scripts: the engine fetches what it paints, so an image
+  a script made (`new Image()`) had no pixels. It is now fetched by
+  the script extension when a script waits for it (a `load` or
+  `error` listener, `decode()`) or draws it: by cors_fetch(), no-cors
+  with credentials as browsers do, CORS with the `crossorigin`
+  attribute. The bytes stay in C, by request id, until
+  `api.c2dImage()` decodes them: those of an opaque answer never
+  enter JS. An image no script watches fetches nothing, as before
+  (tracking pixels made with `new Image().src` cost no request).
+- An image is loaded when its file is one: what a canvas can hold
+  does not make `load` an `error` (a photo of 20 million pixels loads,
+  and draws nothing). Its file is kept, not its pixels: they stay
+  until the next image comes (most are drawn in their `load` handler,
+  or never) and for good once a canvas drew them; drawn later, the
+  file is decoded again. A page that loads 70 photos ahead keeps
+  their files, 111 MB of process in all where their pixels were 420.
+- Elements out of the tree live as long as their document, and the
+  bitmaps are in a budget: a page that makes a canvas for each thing
+  it draws would spend it. When a wrapper is collected and its
+  element is in no tree, its canvas or image gives its memory back
+  (soie_canvas_forget()); a canvas that finds the budget spent has
+  the collector run once (soie_canvas_starved()). 400 canvases of
+  1000 x 700 made and dropped all draw.
+- Origin: a canvas that drew a source the page may not read (an
+  image of another origin fetched no-cors, a canvas that did, a
+  pattern of either) is tainted, and `getImageData()`, `toDataURL()`
+  and `toBlob()` throw SecurityError, also after its size is set or
+  `reset()`: as Firefox does. The engine does not know where an image
+  the page shows came from (a redirection may have left the origin):
+  such an image is unclean unless its URL is `data:`. When a canvas
+  draws one of the page's origin, or one with a `crossorigin`
+  attribute, dom.js asks for it again through the script's path, at
+  that moment (the HTTP cache has it as a rule), and the answer says.
+  Checked through every way in with two local servers: drawn, drawn
+  through another canvas, as a fill or stroke pattern, as a pattern
+  of a canvas tainted later, same-origin URLs redirected to the other
+  origin (script and page images), with and without `crossorigin`
+  and the server's consent. Two differences with Firefox left, both
+  from a pattern taking its source's pixels when first used, not
+  when made: a pattern of an unclean source taints when it paints,
+  not when it is set; one of a canvas tainted since taints.
+- `drawImage()`: a size under 0 names the same rect from its other
+  side, nothing is turned over; the source rect is cut to the image
+  and the destination by as much.
+- Repainting: a draw marks the canvas and counts once in what
+  soie_layout_scrolls() returns, which fronts already watch;
+  soie_layout_damage() adds the boxes of the marked canvases, the
+  painter unmarks them. A canvas out of the document draws without
+  waking anyone.
+- Speed: a thin line across the bitmap has a box as large as the
+  bitmap. poly_scan() keeps the edges a row of pixels meets (it
+  tried them all, four times a row) and tells its caller the span of
+  the row that has some of the shape; a mask keeps those spans, and
+  compositing walks them only. One color drawn source-over, most of
+  what pages draw, has its own loop with the same sums. A frame of
+  500 discs, 200 lines and 50 labels on 1000 x 700 pixels went from
+  146 to 31 ms; the paint tests (SVG shares the scanner) are the same
+  to the pixel.
+- A canvas never makes the engine fetch: it draws the page's image
+  when the document has it (image_have()), a script's image comes by
+  the script's path.
+- Limits, a page being free to ask for anything: 8192 pixels a side
+  and 16 million a bitmap, 256 MB for all bitmaps, patterns, clips,
+  paths and image files of the process (past them a canvas has no
+  pixels and draws nothing), a million points a path, two million
+  edges a stroke's outline, 65536 `save()`s, 64 dashes, a blur of
+  150, a shadow a million pixels away, a font of 10000 pixels, 64
+  million pixels an ImageData. The styles of canvas fonts are not
+  interned with the page's (a size that grows at each frame made one
+  for ever each): the last 64 are kept, each in a place the next one
+  takes over.
+- Any size is drawn where it crosses the bitmap, in the time of what
+  is seen. Edges are cut to the box of what is drawn (edge_boxed():
+  what is over or under is left out, what is on a side goes straight
+  up that side, the winding is the same); a stroke's segments are cut
+  to that box and the pen's reach before they are stroked, and
+  dashes out of it are counted, not made; a shadow has a mask of its
+  own, the bitmap moved back by its offset with the blur around.
+  Before, a dashed line of a million pixels looped for ever (floats),
+  one with round caps took 128 s and 4.5 GB, a shadow thrown 10000
+  pixels away 790 MB for a canvas of one pixel, and a rect larger
+  than 10 million pixels was not drawn at all.
+- Reviewed for memory safety by a second reader, with ASan, UBSan
+  and a fuzzer of the API (the fuzzer is not in the tree). Found and
+  fixed: `putImageData()` took the buffer's address, then converted
+  its numbers, which runs scripts (a `valueOf` that transfers the
+  buffer: use after free, now the numbers first); `getImageData()`
+  through a context whose `_c` a page set to another element gave
+  back heap memory (cleared first, in C); an element out of the tree
+  kept its style when the rules were made again (use after free by
+  `font` or `currentcolor`: soie_style_document() now clears every
+  element's style before it frees them). What dom.js keeps on the
+  context is the page's to change: every native checks for itself.
+- Not done: see TODO.md. `filter`, letter and word spacing, right to
+  left text, pattern transforms, ImageBitmap, OffscreenCanvas, video
+  frames and SVG images as sources.
+- Tests: tests/js/canvas.html probes pixels and the API with the
+  tests' font, the hostile cases above with them. 55 pages against
+  Firefox 153 (notes/soie-canvas-tests, not in the tree): 48 within
+  0.02 RMSE, the 7 others are text, anti-aliased otherwise. Chart.js 4
+  (bar and line, doughnut, radar) at 0.013 of Firefox. 64,422 lines
+  of code with it (59,749 before).
+
 ## Security
 
 An outside audit (Grok, GROK-AUDIT.md, October 2026) found holes,

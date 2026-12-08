@@ -399,6 +399,8 @@ int has_var(const struct cv *v, int n);
 
 /* Interning (cascade.c) */
 const struct style *anon_style(struct styledb *db, const struct style *parent);
+const struct style *style_font(const soie_node *el, const char *font);
+unsigned long style_font_changes(void);
 int style_dark(const struct styledb *db, const struct style *s);
 const char *db_string(struct styledb *db, const char *s, size_t len);
 const struct color *db_color(struct styledb *db, const struct color *c);

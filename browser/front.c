@@ -26,14 +26,20 @@
 #define SB 10			/* scroll bar width */
 #define STATUSH 22		/* status line height */
 
+/* The buttons' icons are drawn, 16 px in the middle of the button: a
+ * glyph sits where its font puts it in the line, and a font may lack it */
+#define ICON "<svg width=16 height=16>"
+
 static const char chrome_html[] =
 	"<!DOCTYPE html><style>"
 	"body{margin:0;font:14px sans-serif;background:#dfe1e5;"
 	"border-bottom:1px solid #aaa;height:33px}"
 	"table{width:100%;border-spacing:4px;border-collapse:separate}"
 	"td{padding:0;vertical-align:middle}"
-	"button{font:16px sans-serif;width:28px;height:26px;padding:0;"
+	"button{width:28px;height:26px;padding:0;"
 	"border:1px solid #999;border-radius:4px;background:#f6f6f6}"
+	"svg{display:block;margin:4px auto;fill:currentColor}"
+	".s{fill:none;stroke:currentColor}"
 	"input{width:100%;box-sizing:border-box;height:26px;padding:3px 6px;"
 	"border:1px solid #999;border-radius:13px;background:white;"
 	"font:14px sans-serif}"
@@ -41,11 +47,19 @@ static const char chrome_html[] =
 	"border-color:#111}button{background:#3a3a3a;border-color:#555;"
 	"color:#ddd}input{background:#1e1e1e;border-color:#555;color:#eee}}"
 	"</style><table><tr>"
-	"<td style=width:28px><button id=back>\xe2\x97\x80</button>"
-	"<td style=width:28px><button id=fwd>\xe2\x96\xb6</button>"
-	"<td style=width:28px><button id=reload>\xe2\x86\xbb</button>"
+	"<td style=width:28px><button id=back>" ICON
+	"<path d='M12 2L3 8l9 6z'/></svg></button>"
+	"<td style=width:28px><button id=fwd>" ICON
+	"<path d='M4 2l9 6-9 6z'/></svg></button>"
+	"<td style=width:28px><button id=reload>" ICON
+	"<path class=s stroke-width=1.7 d='M12.3 10.5A5 5 0 1 1 11.5 4.5'/>"
+	"<path d='M13.7 2.3v4.3H9.4z'/></svg></button>"
 	"<td><input id=url>"
-	"<td style=width:28px><button id=settings>\xe2\x9a\x99</button>"
+	"<td style=width:28px><button id=settings>" ICON
+	"<circle class=s cx=8 cy=8 r=3.4 stroke-width=1.8 />"
+	"<path class=s stroke-width=2.2 d='M8 2v2.2M8 11.8V14M2 8h2.2M11.8 8H14"
+	"M3.76 3.76l1.5 1.5M10.74 10.74l1.5 1.5M12.24 3.76l-1.5 1.5"
+	"M5.26 10.74l-1.5 1.5'/></svg></button>"
 	"</table>";
 
 static const char find_html[] =

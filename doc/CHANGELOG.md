@@ -8,6 +8,23 @@ each change are in [DECISIONS.md](DECISIONS.md).
 ## [Unreleased]
 
 ### Added
+- The 2D canvas: `<canvas>` has a `getContext('2d')` and draws. Paths
+  (lines, curves, arcs, ellipses, round rects, `Path2D` and SVG path
+  data), fill and stroke (caps, joins, miter limit, dashes, a pen
+  that follows the transform), clips, transforms, `save()` and
+  `restore()`, colors, linear, radial and conic gradients, patterns,
+  global alpha, the 26 `globalCompositeOperation` values, shadows,
+  text (`fillText`, `strokeText`, `measureText`, alignment and
+  baselines), `drawImage()` of images and canvases, `getImageData()`
+  and `putImageData()`, `toDataURL()` and `toBlob()` (PNG, JPEG). A
+  canvas that drew pixels of another origin can no longer be read.
+  Chart.js charts look as in Firefox. `soie/canvas.h` in libsoie.
+- An image made by a script loads for real when the script waits for
+  it (`onload`, `onerror`, `decode()`) or draws it on a canvas:
+  `complete`, `naturalWidth`, the `load` and `error` events say what
+  happened, the `crossorigin` attribute asks for CORS. An image no
+  script watches still costs no request, and one that is never drawn
+  keeps its file, not its pixels.
 - XML documents for scripts: `XMLHttpRequest.responseXML` and
   `DOMParser` with an XML type parse well-formed XML (names keep
   their case, CDATA, comments, predefined entities, no DTD, nothing
@@ -15,7 +32,15 @@ each change are in [DECISIONS.md](DECISIONS.md).
   `soie_xml_parse()` in libsoie. TP-Link's router emulator shows its
   pages.
 
+### Changed
+- The menu entries of xsoie and wsoie are named "Soie Mini Browser"
+  and "Soie Mini Browser (Wayland)": "Soie" did not say what it is.
+
 ### Fixed
+- xsoie and wsoie: the toolbar's icons are drawn (SVG) instead of
+  being glyphs of the font: they sat 1 to 3 px above the middle of
+  their buttons, and a font may lack them.
+- `make HARFBUZZ=0` used FT_Get_Advance() without its header.
 - Tables: a cell's content wider than its `width` widens the column
   instead of running out; a percentage width on a cell sizes an
   automatic table (`display: table` menu links with a `width: 100%`

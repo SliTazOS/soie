@@ -560,6 +560,35 @@ static const struct gcache *glyph(int fi, float size, unsigned id,
 	return g;
 }
 
+/* The outline of glyph id of face fi at size px, unhinted, through fn
+ * (FreeType's units: 64 a pixel, y up): a canvas' turned or stroked
+ * text. 0 when it has none. */
+int glyph_outline(int fi, float size, unsigned id, int bold, int italic,
+	const FT_Outline_Funcs *fn, void *data)
+{
+	struct face *x = &faces[fi];
+	int sz = (int)(size * 64 + 0.5f);
+	FT_GlyphSlot s;
+
+	if (size > 2000 || !face_open(x))
+		return 0;
+	if (x->csize != sz) {
+		if (FT_Set_Char_Size(x->ft, 0, sz, 72, 72))
+			return 0;
+		x->csize = sz;
+	}
+	if (FT_Load_Glyph(x->ft, id, FT_LOAD_NO_BITMAP | FT_LOAD_NO_HINTING))
+		return 0;
+	s = x->ft->glyph;
+	if (s->format != FT_GLYPH_FORMAT_OUTLINE)
+		return 0;
+	if (bold)
+		FT_GlyphSlot_Embolden(s);
+	if (italic)
+		FT_GlyphSlot_Oblique(s);
+	return !FT_Outline_Decompose(&s->outline, fn, data);
+}
+
 static void draw_text(struct canvas *c, const struct style *st,
 	const char *s, size_t len, float x, float base, float jspace)
 {
@@ -1339,8 +1368,7 @@ static void box_pass(unsigned char *p, int n, int step, int lo, int hi,
 
 /* A Gaussian blur of a line, three box blurs of width d (SVG's
  * feGaussianBlur) */
-static void blur_line(unsigned char *p, int n, int step, int d,
-	unsigned char *t)
+void blur_line(unsigned char *p, int n, int step, int d, unsigned char *t)
 {
 	if (d < 2)
 		return;

@@ -22,28 +22,11 @@
 
 /* Polygon filling */
 
-struct edge {
-	float x0, y0, x1, y1;
-	int dir;
-};
-
-struct poly {
-	struct edge *e;
-	int n, cap;
-	float px, py;		/* current point */
-	float sx, sy;		/* subpath start */
-};
-
-static void poly_edge(struct poly *p, float x0, float y0, float x1, float y1)
+static void edge_add(struct poly *p, float x0, float y0, float x1, float y1)
 {
 	struct edge *e;
 
-	if (y0 == y1)
-		return;
-	/* NaN, infinities, absurd sizes: nothing an int pixel can hold */
-	if (!isfinite(x0) || !isfinite(y0) || !isfinite(x1) || !isfinite(y1) ||
-	    fabsf(x0) > 1e7f || fabsf(y0) > 1e7f || fabsf(x1) > 1e7f ||
-	    fabsf(y1) > 1e7f)
+	if (y0 == y1 && !p->flat)
 		return;
 	if (p->n == p->cap) {
 		p->cap = p->cap ? p->cap * 2 : 64;
@@ -58,8 +41,88 @@ static void poly_edge(struct poly *p, float x0, float y0, float x1, float y1)
 	}
 }
 
-/* A segment of a stroke's outline, as drawn (horizontal ones too) */
-static void seg_add(struct poly *p, float x0, float y0, float x1, float y1)
+/*
+ * An edge of a polygon in a box (p->boxed): what is over or under the
+ * box is left out, what is on a side of it goes straight up that
+ * side, where it winds around the pixels of the box as it did. An
+ * edge as long as it likes costs a few rows, and its numbers stay
+ * small enough for the filler's floats.
+ */
+static void edge_boxed(struct poly *p, double x0, double y0, double x1,
+	double y1)
+{
+	double t[4], bx0 = p->box[0], bx1 = p->box[2];
+	int i, n = 0;
+
+	if (x0 != x0 || y0 != y0 || x1 != x1 || y1 != y1 || y0 == y1)
+		return;
+	/* far enough for any box, near enough to be cut exactly */
+	x0 = x0 < -1e12 ? -1e12 : x0 > 1e12 ? 1e12 : x0;
+	y0 = y0 < -1e12 ? -1e12 : y0 > 1e12 ? 1e12 : y0;
+	x1 = x1 < -1e12 ? -1e12 : x1 > 1e12 ? 1e12 : x1;
+	y1 = y1 < -1e12 ? -1e12 : y1 > 1e12 ? 1e12 : y1;
+	if (y0 == y1)
+		return;
+	t[n++] = (y0 < y1 ? (p->box[1] - y0) : (p->box[3] - y0)) / (y1 - y0);
+	t[n++] = (y0 < y1 ? (p->box[3] - y0) : (p->box[1] - y0)) / (y1 - y0);
+	t[0] = t[0] < 0 ? 0 : t[0];
+	t[1] = t[1] > 1 ? 1 : t[1];
+	if (!(t[0] < t[1]))
+		return;
+	/* where it crosses the sides, in between */
+	if (x0 != x1) {
+		double a = (bx0 - x0) / (x1 - x0), b = (bx1 - x0) / (x1 - x0);
+
+		if (a > b) {
+			double k = a;
+
+			a = b;
+			b = k;
+		}
+		if (a > t[0] && a < t[1]) {
+			t[2] = t[1];
+			t[1] = a;
+			n = 3;
+		}
+		if (b > t[n - 2] && b < t[n - 1]) {
+			t[n] = t[n - 1];
+			t[n - 1] = b;
+			n++;
+		}
+	}
+	for (i = 0; i + 1 < n; i++) {
+		double ax = x0 + (x1 - x0) * t[i], ay = y0 + (y1 - y0) * t[i];
+		double cx = x0 + (x1 - x0) * t[i + 1];
+		double cy = y0 + (y1 - y0) * t[i + 1];
+		double mid = (ax + cx) / 2;
+
+		if (mid <= bx0)
+			ax = cx = bx0;
+		else if (mid >= bx1)
+			ax = cx = bx1;
+		edge_add(p, (float)ax, (float)ay, (float)cx, (float)cy);
+	}
+}
+
+void poly_edge(struct poly *p, float x0, float y0, float x1, float y1)
+{
+	if (p->boxed) {
+		edge_boxed(p, x0, y0, x1, y1);
+		return;
+	}
+	/* NaN, infinities, absurd sizes: nothing an int pixel can hold */
+	if (!isfinite(x0) || !isfinite(y0) || !isfinite(x1) || !isfinite(y1) ||
+	    fabsf(x0) > 1e7f || fabsf(y0) > 1e7f || fabsf(x1) > 1e7f ||
+	    fabsf(y1) > 1e7f)
+		return;
+	edge_add(p, x0, y0, x1, y1);
+}
+
+/* A segment of a path to stroke, as drawn (horizontal ones too). Its
+ * dir says where its subpath ends, for the paths that know (a canvas'):
+ * 1 here, open, 2 here, closed; 0 leaves it to where the segments
+ * meet. */
+void poly_seg(struct poly *p, float x0, float y0, float x1, float y1)
 {
 	struct edge *e;
 
@@ -153,16 +216,32 @@ static const unsigned char *grad_at(const struct grad *g, int x, int y)
 	return g->lut[(int)(t * 255 + 0.5f)];
 }
 
-/* Fill p (pixel coordinates of the canvas) with rgba, or with g (when
- * not NULL) and rgba's alpha on top. */
-static void poly_fill(struct canvas *c, struct poly *p, int evenodd,
-	const unsigned char *rgba, const struct grad *g)
+/*
+ * The coverage of p (pixel coordinates) in the clip cx0, cy0, cx1,
+ * cy1, row by row: row() gets acc, the part of each pixel cx0..cx1
+ * that p covers (0 to 1, a little more where pieces overlap), for
+ * every row with some. w is the width of the surface: pixels past it
+ * do not exist.
+ */
+static int topcmp(const void *a, const void *b)
+{
+	float d = (*(const struct edge *const *)a)->y0 -
+		(*(const struct edge *const *)b)->y0;
+
+	return d < 0 ? -1 : d > 0;
+}
+
+void poly_scan(const struct poly *p, int evenodd, int cx0, int cy0, int cx1,
+	int cy1, int w,
+	void (*row)(void *data, int y, const float *acc, int lo, int hi),
+	void *data)
 {
 	float ymin = 1e30f, ymax = -1e30f, *acc;
+	const struct edge **top, **act;
 	struct xing *xs;
-	int i, y, s, k, nx, r = c->bgr ? 2 : 0;
+	int i, y, s, k, nx, next = 0, nact = 0;
 
-	if (!p->n || !rgba[3])
+	if (!p->n || cx1 <= cx0 || cy1 <= cy0)
 		return;
 	for (i = 0; i < p->n; i++) {
 		if (p->e[i].y0 < ymin)
@@ -170,24 +249,37 @@ static void poly_fill(struct canvas *c, struct poly *p, int evenodd,
 		if (p->e[i].y1 > ymax)
 			ymax = p->e[i].y1;
 	}
-	if (ymin < (float)c->cy0)
-		ymin = (float)c->cy0;
-	if (ymax > (float)c->cy1)
-		ymax = (float)c->cy1;
-	acc = calloc((size_t)c->w + 2, sizeof(float));
+	if (ymin < (float)cy0)
+		ymin = (float)cy0;
+	if (ymax > (float)cy1)
+		ymax = (float)cy1;
+	acc = calloc((size_t)w + 2, sizeof(float));
 	xs = xmalloc((size_t)p->n * sizeof(*xs));
+	/* the edges by their top, and those a row of pixels meets: a
+	 * path of a thousand edges has a few on each row */
+	top = xmalloc((size_t)p->n * 2 * sizeof(*top));
+	act = top + p->n;
 	if (!acc)
 		abort();
+	for (i = 0; i < p->n; i++)
+		top[i] = &p->e[i];
+	qsort(top, (size_t)p->n, sizeof(*top), topcmp);
 	for (y = ifloor(ymin); y < iceil(ymax); y++) {
-		int any = 0;
+		int any = 0, lo = w, hi = 0;
 
+		while (next < p->n && top[next]->y0 < (float)(y + 1))
+			act[nact++] = top[next++];
+		for (i = k = 0; i < nact; i++)
+			if (act[i]->y1 > (float)y)
+				act[k++] = act[i];
+		nact = k;
 		for (s = 0; s < 4; s++) {
 			float sy = (float)y + ((float)s + 0.5f) / 4;
 			int wind = 0;
 
 			nx = 0;
-			for (i = 0; i < p->n; i++) {
-				struct edge *e = &p->e[i];
+			for (i = 0; i < nact; i++) {
+				const struct edge *e = act[i];
 
 				if (sy < e->y0 || sy >= e->y1)
 					continue;
@@ -207,10 +299,10 @@ static void poly_fill(struct canvas *c, struct poly *p, int evenodd,
 					continue;
 				a = xs[k].x;
 				b = xs[k + 1].x;
-				if (a < (float)c->cx0)
-					a = (float)c->cx0;
-				if (b > (float)c->cx1)
-					b = (float)c->cx1;
+				if (a < (float)cx0)
+					a = (float)cx0;
+				if (b > (float)cx1)
+					b = (float)cx1;
 				if (b <= a)
 					continue;
 				/* span [a, b) with fractional ends */
@@ -225,50 +317,85 @@ static void poly_fill(struct canvas *c, struct poly *p, int evenodd,
 						acc[ia] += ((float)ia + 1 - a) / 4;
 						for (q = ia + 1; q < ib; q++)
 							acc[q] += 0.25f;
-						if (ib < c->w)
+						if (ib < w)
 							acc[ib] += (b - (float)ib) / 4;
 					}
+					if (ia < lo)
+						lo = ia;
+					if (ib >= hi)
+						hi = ib + 1;
 					any = 1;
 				}
 			}
 		}
 		if (!any)
 			continue;
-		for (i = c->cx0; i < c->cx1; i++) {
-			if (acc[i] > 0) {
-				int cov = (int)(acc[i] * 255 + 0.5f);
-				unsigned char *px;
-				int a;
-
-				if (cov > 255)
-					cov = 255;
-				if (y >= c->cy0 && y < c->cy1) {
-					const unsigned char *col = g ?
-						grad_at(g, i, y) : rgba;
-
-					a = div255(rgba[3] * cov);
-					if (g)
-						a = div255(a * col[3]);
-					a = (int)((float)a * c->alpha + 0.5f);
-					if (c->mask)
-						a = div255(a * mask_at(c, i, y));
-					px = c->px + (size_t)y * (size_t)c->stride +
-						(size_t)i * 4;
-					px[0] = (unsigned char)div255(col[r] * a +
-						px[0] * (255 - a));
-					px[1] = (unsigned char)div255(col[1] * a +
-						px[1] * (255 - a));
-					px[2] = (unsigned char)div255(col[2 - r] *
-						a + px[2] * (255 - a));
-					px[3] = (unsigned char)(a + div255(px[3] *
-						(255 - a)));
-				}
-			}
-			acc[i] = 0;
-		}
+		/* the row's pixels with some of the shape: lo to hi */
+		if (hi > cx1)
+			hi = cx1;
+		row(data, y, acc, lo, hi);
+		memset(acc + lo, 0, (size_t)(hi - lo) * sizeof(*acc));
 	}
 	free(acc);
 	free(xs);
+	free(top);
+}
+
+/* poly_fill()'s rows: rgba, or g and rgba's alpha on top */
+struct fillrow {
+	struct canvas *c;
+	const unsigned char *rgba;
+	const struct grad *g;
+};
+
+static void fill_row(void *data, int y, const float *acc, int lo, int hi)
+{
+	const struct fillrow *f = data;
+	struct canvas *c = f->c;
+	const unsigned char *rgba = f->rgba;
+	const struct grad *g = f->g;
+	int i, r = c->bgr ? 2 : 0;
+
+	for (i = lo; i < hi; i++) {
+		int cov, a;
+		unsigned char *px;
+		const unsigned char *col;
+
+		if (!(acc[i] > 0))
+			continue;
+		cov = (int)(acc[i] * 255 + 0.5f);
+		if (cov > 255)
+			cov = 255;
+		col = g ? grad_at(g, i, y) : rgba;
+		a = div255(rgba[3] * cov);
+		if (g)
+			a = div255(a * col[3]);
+		a = (int)((float)a * c->alpha + 0.5f);
+		if (c->mask)
+			a = div255(a * mask_at(c, i, y));
+		px = c->px + (size_t)y * (size_t)c->stride + (size_t)i * 4;
+		px[0] = (unsigned char)div255(col[r] * a + px[0] * (255 - a));
+		px[1] = (unsigned char)div255(col[1] * a + px[1] * (255 - a));
+		px[2] = (unsigned char)div255(col[2 - r] * a +
+			px[2] * (255 - a));
+		px[3] = (unsigned char)(a + div255(px[3] * (255 - a)));
+	}
+}
+
+/* Fill p (pixel coordinates of the canvas) with rgba, or with g (when
+ * not NULL) and rgba's alpha on top. */
+static void poly_fill(struct canvas *c, struct poly *p, int evenodd,
+	const unsigned char *rgba, const struct grad *g)
+{
+	struct fillrow f;
+
+	if (!rgba[3])
+		return;
+	f.c = c;
+	f.rgba = rgba;
+	f.g = g;
+	poly_scan(p, evenodd, c->cx0, c->cy0, c->cx1, c->cy1, c->w, fill_row,
+		&f);
 }
 
 void fill_polygon(struct canvas *c, const float *pts, int n,
@@ -454,7 +581,7 @@ static void pb_line(struct pb *b, float x, float y)
 	tx(b->m, b->x, b->y, &ax, &ay);
 	tx(b->m, x, y, &bx, &by);
 	poly_edge(b->p, ax, ay, bx, by);
-	seg_add(b->s, ax, ay, bx, by);
+	poly_seg(b->s, ax, ay, bx, by);
 	pb_box(b, x, y);
 	b->x = x;
 	b->y = y;
@@ -1220,16 +1347,18 @@ static void piece(struct poly *p, const float *v, int n)
 	}
 }
 
+/* A disc of 16 sides, more when large (a 30 px round cap had flats) */
 static void disc(struct poly *p, float x, float y, float r)
 {
-	float v[32];
-	int i;
+	float v[128];
+	int i, n = r > 48 ? 64 : r > 12 ? 32 : 16;
 
-	for (i = 0; i < 16; i++) {
-		v[2 * i] = x + r * cosf((float)i * (float)M_PI / 8);
-		v[2 * i + 1] = y + r * sinf((float)i * (float)M_PI / 8);
+	for (i = 0; i < n; i++) {
+		v[2 * i] = x + r * cosf((float)i * 2 * (float)M_PI / (float)n);
+		v[2 * i + 1] = y + r * sinf((float)i * 2 * (float)M_PI /
+			(float)n);
 	}
-	piece(p, v, 16);
+	piece(p, v, n);
 }
 
 /* e's direction, unit */
@@ -1244,7 +1373,7 @@ static void unit(const struct edge *e, float *ux, float *uy)
 
 /* The joint of a and b at a's end; h is half the width */
 static void join(struct poly *p, const struct edge *a, const struct edge *b,
-	float h, const struct paintstate *ps)
+	float h, int kind, float miter)
 {
 	float x = a->x1, y = a->y1, ux, uy, vx, vy, cross, s, v[8];
 
@@ -1253,7 +1382,7 @@ static void join(struct poly *p, const struct edge *a, const struct edge *b,
 	cross = ux * vy - uy * vx;
 	if (fabsf(cross) < 1e-6f && ux * vx + uy * vy > 0)
 		return;		/* straight on */
-	if (ps->join == 'r') {
+	if (kind == 'r') {
 		disc(p, x, y, h);
 		return;
 	}
@@ -1265,13 +1394,13 @@ static void join(struct poly *p, const struct edge *a, const struct edge *b,
 	v[3] = y + ux * s;
 	v[6] = x - vy * s;
 	v[7] = y + vx * s;
-	if (ps->join == 'm' && fabsf(cross) > 1e-6f) {
+	if (kind == 'm' && fabsf(cross) > 1e-6f) {
 		/* the miter point: A + t a, on B's line too */
 		float t = ((v[6] - v[2]) * vy - (v[7] - v[3]) * vx) / cross;
 
 		v[4] = v[2] + t * ux;
 		v[5] = v[3] + t * uy;
-		if (hypotf(v[4] - x, v[5] - y) <= ps->miter * h) {
+		if (hypotf(v[4] - x, v[5] - y) <= miter * h) {
 			piece(p, v, 4);
 			return;
 		}
@@ -1283,15 +1412,15 @@ static void join(struct poly *p, const struct edge *a, const struct edge *b,
 
 /* The cap of e at its start (end 0) or its end */
 static void cap(struct poly *p, const struct edge *e, int end, float h,
-	const struct paintstate *ps)
+	int kind)
 {
 	float x = end ? e->x1 : e->x0, y = end ? e->y1 : e->y0, ux, uy, v[8];
 
-	if (ps->cap == 'r') {
+	if (kind == 'r') {
 		disc(p, x, y, h);
 		return;
 	}
-	if (ps->cap != 's')
+	if (kind != 's')
 		return;
 	unit(e, &ux, &uy);
 	if (!end) {
@@ -1309,20 +1438,22 @@ static void cap(struct poly *p, const struct edge *e, int end, float h,
 	piece(p, v, 4);
 }
 
-static void stroke_poly(struct canvas *c, const struct poly *segs, float w,
-	const struct paintstate *ps, const unsigned char *rgba,
-	const struct grad *g)
+/* The outline of a stroke w wide along segs, into p: join 'm'iter,
+ * 'r'ound or 'b'evel, cap 'b'utt, 'r'ound or 's'quare */
+void poly_stroke(struct poly *p, const struct poly *segs, float w, int kjoin,
+	int kcap, float miter)
 {
-	struct poly p;
 	float h = w / 2;
 	int i, first = 0;
 
-	memset(&p, 0, sizeof(p));
 	for (i = 0; i < segs->n; i++) {
 		const struct edge *e = &segs->e[i], *f = &segs->e[first];
 		const struct edge *next = i + 1 < segs->n ? e + 1 : NULL;
 		float ux, uy, v[8];
 
+		/* an outline of so many edges is left there */
+		if (p->max && p->n >= p->max)
+			break;
 		unit(e, &ux, &uy);
 		v[0] = e->x0 - uy * h;
 		v[1] = e->y0 + ux * h;
@@ -1332,20 +1463,31 @@ static void stroke_poly(struct canvas *c, const struct poly *segs, float w,
 		v[5] = e->y1 - ux * h;
 		v[6] = e->x0 + uy * h;
 		v[7] = e->y0 - ux * h;
-		piece(&p, v, 4);
+		piece(p, v, 4);
 		/* the subpath goes on, comes back to its start, or ends */
-		if (next && next->x0 == e->x1 && next->y0 == e->y1) {
-			join(&p, e, next, h, ps);
+		if (!e->dir && next && next->x0 == e->x1 && next->y0 == e->y1) {
+			join(p, e, next, h, kjoin, miter);
 			continue;
 		}
-		if (i > first && f->x0 == e->x1 && f->y0 == e->y1) {
-			join(&p, e, f, h, ps);
+		if (e->dir != 1 && i > first && f->x0 == e->x1 &&
+		    f->y0 == e->y1) {
+			join(p, e, f, h, kjoin, miter);
 		} else {
-			cap(&p, f, 0, h, ps);
-			cap(&p, e, 1, h, ps);
+			cap(p, f, 0, h, kcap);
+			cap(p, e, 1, h, kcap);
 		}
 		first = i + 1;
 	}
+}
+
+static void stroke_poly(struct canvas *c, const struct poly *segs, float w,
+	const struct paintstate *ps, const unsigned char *rgba,
+	const struct grad *g)
+{
+	struct poly p;
+
+	memset(&p, 0, sizeof(p));
+	poly_stroke(&p, segs, w, ps->join, ps->cap, ps->miter);
 	poly_fill(c, &p, 0, rgba, g);
 	free(p.e);
 }
