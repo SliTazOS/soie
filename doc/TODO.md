@@ -98,6 +98,20 @@ surveyed site was hurt by a missing canvas, WebSocket, IndexedDB,
   (R18).
 - Tables: cells of a row aligned on their baselines.
 
+## Video sites, tried on 2026-12-08
+
+- archive.org: JW Player gives up (its error 100000) after a
+  `HierarchyRequestError: cannot insert there`.
+- Wikimedia Commons: video.js opens its dialog but throws (`no setter
+  for property`, `labelchange_` of undefined) and shows next to
+  nothing (18 frames in 16 s).
+- A video's own address (a bare .mp4) is downloaded, not played.
+- YouTube at 60 frames a second shows 1 frame in 5 while its scripts
+  hold the page's thread (0.1.12 did the same); a plain `<video>`
+  (w3.org/2010/05/video/mediaevents.html) shows them all.
+- `SOIE_DEBUG_JS_START` is refused by a page's Content Security
+  Policy (YouTube): the debugging script is not the page's.
+
 ## Rendering, small
 
 - `<details>` without a `<summary>`: its "Details" line does not

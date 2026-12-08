@@ -2611,7 +2611,10 @@ html('HTMLImageElement', ['img'], (B) => class extends B {
 	}
 	/* Fetch and decode it now, then load or error; once per src */
 	_load() {
-		const gen = this._gen = this._gen || 1, url = this.src;
+		/* an empty src is the page's own address once resolved: no
+		 * browser asks for it, the image is an error */
+		const gen = this._gen = this._gen || 1;
+		const url = api.getAttr(this, 'src') ? this.src : '';
 		if (this._loading || this._img !== undefined)
 			return;
 		const done = (size) => {
@@ -2646,7 +2649,7 @@ html('HTMLImageElement', ['img'], (B) => class extends B {
 	 * again, here and now: the HTTP cache has it as a rule. Once a src.
 	 */
 	_own() {
-		const url = this.src;
+		const url = api.getAttr(this, 'src') ? this.src : '';
 		if (this._img !== undefined || this._loading || this._pending ||
 		    this._asked === url || !url || /^data:/i.test(url) ||
 		    !api.c2dSize(this))
