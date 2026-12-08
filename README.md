@@ -11,7 +11,8 @@ Status: version 0.2.0 (December 2026). Extensions
 web (HTTPS, forms, history, cookies, scripts, video). The HTML parser follows the WHATWG algorithm and passes the
 html5lib tree-construction tests; the CSS parser, selectors, cascade and computed values pass css-parsing-tests,
 including all of CSS Color 4; block and inline layout work with a
-FreeType/HarfBuzz text (phase 4) and tables; flexbox and grid.
+FreeType/HarfBuzz text (phase 4) and tables; flexbox and grid; the
+2D canvas.
 
 ## Source
 

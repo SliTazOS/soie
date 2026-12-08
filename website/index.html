@@ -3,7 +3,7 @@
 <head>
 	<meta charset="UTF-8">
 	<title>Soie - a light web engine, written to last</title>
-	<meta name="description" content="Soie (French for silk, say swah) is a web engine in plain C99: HTML, CSS, JavaScript and video in under 60,000 lines of code, plus QuickJS and FFmpeg as dependencies, a download under 900 KB, for old PCs and new ones." />
+	<meta name="description" content="Soie (French for silk, say swah) is a web engine in plain C99: HTML, CSS, JavaScript and video in under 65,000 lines of code, plus QuickJS and FFmpeg as dependencies, a download under 1 MB, for old PCs and new ones." />
 	<meta name="robots" content="index, follow, all" />
 	<meta name="author" content="Christophe Lincoln"/>
 	<meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -13,7 +13,7 @@
 	<meta property="og:site_name" content="SliTaz" />
 	<meta property="og:url" content="https://soie.slitaz.org/" />
 	<meta property="og:title" content="Soie - the web, light" />
-	<meta property="og:description" content="A web engine in plain C99: HTML, CSS, JavaScript and video in a download under 900 KB, 13 times less memory than Firefox, for old PCs and new ones." />
+	<meta property="og:description" content="A web engine in plain C99: HTML, CSS, JavaScript and video in a download under 1 MB, 13 times less memory than Firefox, for old PCs and new ones." />
 	<meta property="og:image" content="https://soie.slitaz.org/images/share.png" />
 	<meta property="og:image:width" content="1200" />
 	<meta property="og:image:height" content="630" />
@@ -54,14 +54,14 @@
 				web is made of.</p>
 			<p>
 				Soie is a web engine written from scratch in plain C99:
-				HTML, CSS, JavaScript and video in under 60,000 lines of
+				HTML, CSS, JavaScript and video in under 65,000 lines of
 				code, plus QuickJS and FFmpeg as dependencies. It
-				fits in a download under 800&nbsp;KB, runs on the
+				fits in a download under 1&nbsp;MB, runs on the
 				32-bit PCs every big browser has left behind and leaves
 				the memory of new machines to the work that matters.
 			</p>
 			<div class="hero-buttons">
-				<a href="#get" class="button">Get Soie 0.1.12</a>
+				<a href="#get" class="button">Get Soie 0.2.0</a>
 				<a href="#why" class="button ghost">Why Soie?</a>
 			</div>
 			<small>Free software, BSD licence. Made for and by SliTaz.</small>
@@ -75,8 +75,8 @@
 <!-- Numbers -->
 <section class="stats">
 	<div class="stats-in">
-		<div class="stat"><b>0.7&nbsp;MB</b><span>To download Soie and its X11 browser, against 84&nbsp;MB for Firefox ESR</span></div>
-		<div class="stat"><b>1.9&nbsp;MB</b><span>Installed, against 294&nbsp;MB</span></div>
+		<div class="stat"><b>0.9&nbsp;MB</b><span>To download Soie and its X11 browser, against 84&nbsp;MB for Firefox ESR</span></div>
+		<div class="stat"><b>2.5&nbsp;MB</b><span>Installed, against 294&nbsp;MB</span></div>
 		<div class="stat"><b>13&times;</b><span>Less memory than Firefox: 35&nbsp;MB against 450&nbsp;MB, on six sites</span></div>
 		<div class="stat"><b>i486</b><span>Plus x86_64: one engine, tested on both</span></div>
 	</div>
@@ -243,9 +243,9 @@
 			<p>The engine. HTML parsed the way the WHATWG says (it passes
 				the html5lib tree tests), the CSS cascade (it passes
 				css-parsing-tests), blocks, inline text, tables, flexbox,
-				grid, SVG, painted with FreeType and HarfBuzz. Restyle and
-				layout are incremental: a page that changes costs what
-				changed.</p>
+				grid, SVG and the 2D canvas, painted with FreeType and
+				HarfBuzz. Restyle and layout are incremental: a page that
+				changes costs what changed.</p>
 		</div>
 		<div class="card">
 			<h3>Extensions</h3>
@@ -274,7 +274,7 @@
 			<h3>Simple</h3>
 			<p>Plain C99, a plain Makefile, no toolkit in the engine, no
 				code generator, no build system to learn: <code>make</code>
-				and it builds on old compilers too. Under 60,000 lines of
+				and it builds on old compilers too. Under 65,000 lines of
 				code, blank lines and comments left out:
 				<code>tools/loc.sh</code> counts them.</p>
 		</div>
@@ -318,7 +318,7 @@
 <!-- Get it -->
 <section id="get" class="band">
 	<div class="part">
-		<h2>Get Soie 0.1.12</h2>
+		<h2>Get Soie 0.2.0</h2>
 		<p>On SliTaz, the lightest way to browse the web:</p>
 		<pre><code>spk-add xsoie</code></pre>
 		<p>Soie comes in many packages, so that a system installs only what it
@@ -337,8 +337,8 @@
 			HarfBuzz, libpng and libjpeg (the browsers also want Xlib or
 			Wayland, GnuTLS and zlib; the extensions libwebp, FFmpeg and
 			ALSA, and QuickJS 2026-06-04):</p>
-		<pre><code>wget https://hg.slitaz.org/soie/archive/0.1.12.tar.gz
-tar xzf 0.1.12.tar.gz &amp;&amp; cd soie-0.1.12
+		<pre><code>wget https://hg.slitaz.org/soie/archive/0.2.0.tar.gz
+tar xzf 0.2.0.tar.gz &amp;&amp; cd soie-0.2.0
 make &amp;&amp; make check
 make install PREFIX=/usr</code></pre>
 		<p>The <a href="https://hg.slitaz.org/soie/file/tip/README.md">README</a>

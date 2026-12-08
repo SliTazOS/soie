@@ -193,6 +193,4 @@ surveyed site was hurt by a missing canvas, WebSocket, IndexedDB,
 
 - Retake the site's comparisons with the new version (they show
   0.1.2).
-- The site says "under 60,000 lines of code": tools/loc.sh gives
-  64,422 with the canvas, "under 65,000" at the next release.
 - The wok receipt follows each release tag (x86_64/wok/soie).

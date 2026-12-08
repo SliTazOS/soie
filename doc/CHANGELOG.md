@@ -5,7 +5,7 @@ All notable changes to Soie. The format follows
 follow [Semantic Versioning](https://semver.org/). The reasons behind
 each change are in [DECISIONS.md](DECISIONS.md).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-08
 
 ### Added
 - The 2D canvas: `<canvas>` has a `getContext('2d')` and draws. Paths
@@ -729,6 +729,7 @@ each change are in [DECISIONS.md](DECISIONS.md).
 - Browsers: xsoie (X11), wsoie (Wayland), SoieView (GTK 3 widget).
 - soie-render, a headless renderer for tests and screenshots.
 
+[0.2.0]: https://hg.slitaz.org/soie/rev/0.2.0
 [0.1.12]: https://hg.slitaz.org/soie/rev/0.1.12
 [0.1.11]: https://hg.slitaz.org/soie/rev/0.1.11
 [0.1.10]: https://hg.slitaz.org/soie/rev/0.1.10

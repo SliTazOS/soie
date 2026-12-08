@@ -4023,11 +4023,21 @@ compiled alone.
   soie_document_add_csp(), soie_document_has_csp(), soie_csp_allows(),
   soie_csp_hashes() (soie/ext.h). WPT flexbox 66 % and grid 53 %
   unchanged; soie and xsoie packages 880 KB.
+- 0.2.0 (2026-12-08): the 2D canvas in libsoie, images that load for
+  scripts, XML documents for scripts, tables as TP-Link's router
+  pages need them, a Referer on what a page asks, a film or a sound
+  opened by its address plays, and fixes (archive.org's player: a
+  node inserted before itself, Range kept across redirections). 0.2
+  and not 0.1.13: the canvas is a part of the platform of its own,
+  and the User-Agent says Soie/0.2. Same soname and extension ABI
+  0.3; public functions added: soie/canvas.h (soie_canvas_op() and
+  the ten others), soie_xml_parse(). WPT flexbox 66 % and grid 53 %
+  unchanged; soie and xsoie packages 923 KB.
 - The site's figures are rounded so that they stay true across
   releases: "under 50,000 lines of code" (tools/loc.sh: 45,503 in
   0.1.2, 47,548 in 0.1.3, 51,661 in 0.1.4, 53,444 in 0.1.5, 54,517
-  in 0.1.6, 54,709 in 0.1.7, 55,353 in 0.1.8, 56,887 in 0.1.9, 57,021 in 0.1.10, 58,700 in 0.1.11, 59,749 in 0.1.12: "under 50,000" became
-  "under 55,000", then "under 60,000";
+  in 0.1.6, 54,709 in 0.1.7, 55,353 in 0.1.8, 56,887 in 0.1.9, 57,021 in 0.1.10, 58,700 in 0.1.11, 59,749 in 0.1.12, 64,518 in 0.2.0 with the canvas: "under 50,000" became
+  "under 55,000", then "under 60,000", then "under 65,000";
   "about 45,000" was out of date one release later). At each release, check them all the
   same: tools/loc.sh, the WPT percentages (tests/wpt/run.sh; the site
   said 44 and 23 % until 0.1.3, when they were 62 and 46), the
@@ -4035,7 +4045,8 @@ compiled alone.
   0.1.5, 787 KB in 0.1.8: "700 KB" became "under 800 KB"; the pixel
   loops at -O2 add some 25 KB in 0.1.9: "under 850 KB"; 880 KB in
   0.1.12, dom.js shipped as bytecode, which packs worse than its
-  text: "under 900 KB"), then
+  text: "under 900 KB"; 923 KB in 0.2.0 with the canvas: "under
+  1 MB", and the lead-in still said 800 KB), then
   tools/releases-atom.sh.
 
 ## Build
