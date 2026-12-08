@@ -793,7 +793,7 @@ reversed, edit the entry and say why; do not leave stale rules here.
   axes overflowed its index); display: contents counts as a level of
   the box tree's depth limit (200000 nested ones overflowed the
   stack); roman list markers stop at 3999, decimal beyond.
-- Tables, from TP-Link's router pages (0.1.13; the emulator of the
+- Tables, from TP-Link's router pages (0.2.0; the emulator of the
   Archer VR2100v, a snapshot of its page without scripts rendered by
   Firefox and by Soie, then reduced). Four things, each common on
   older sites:
@@ -1713,7 +1713,7 @@ started. In the order they stood in the way:
   insertion from another document adopts first, as the DOM does.
   ownerDocument, importNode and adoptNode follow. A script element
   runs only once in the page's own tree, not in any document.
-- XML documents (0.1.13): `XMLHttpRequest.responseXML` was always
+- XML documents (0.2.0): `XMLHttpRequest.responseXML` was always
   null and DOMParser gave XML to the HTML parser, which lowers the
   names and never closes `<a/>`. TP-Link's emulator of the Archer
   VR2100v (emulator.tp-link.com/VR2100vV1_DE) reads its 273 KB of
@@ -2740,7 +2740,7 @@ on the same frozen DOM.
   a 480p video; the rectangle loses 4%.
 - `SOIE_AUDIO=none` plays without sound (tests, no sound card),
   `SOIE_AUDIO=hw:0` picks an ALSA device.
-- A film or a sound opened by its address (0.1.13): the shell makes a
+- A film or a sound opened by its address (0.2.0): the shell makes a
   page with one `<video controls>` or `<audio controls>` and plays it
   once laid out, the one case where a player starts without a click
   (the user asked for that film; `autoplay` in pages stays ignored).
@@ -3261,7 +3261,7 @@ check it fails then):
   (127.0.0.1 and localhost): *, the exact origin, nothing, include
   with * (still refused), as Firefox does. Known, as before: the
   redirected request may still carry the target's cookies.
-- Referer on what a page asks (0.1.13): no request carried one, and a
+- Referer on what a page asks (0.2.0): no request carried one, and a
   TP-Link router (Archer VR2100v, reported on the forum with
   screenshots) showed its login page bare, no style sheet and no
   script: such servers refuse their own files to a request that does
