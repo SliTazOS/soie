@@ -19,31 +19,44 @@
 	<meta property="og:image:height" content="630" />
 	<meta property="og:image:alt" content="The Soie logo, a silk ribbon shaped as an S: Soie, the web, light." />
 	<meta name="twitter:card" content="summary_large_image" />
+	<link rel="stylesheet" href="slitaz.css" />
 	<link rel="stylesheet" href="soie.css" />
 	<link rel="alternate" type="application/atom+xml" title="Soie releases" href="releases.atom" />
 </head>
 <body>
 
 <!-- Header -->
-<header id="header"><div class="top">
+<header id="header">
 	<input type="checkbox" id="nav-toggle">
-	<h1>
-		<a href="./">
-			<img src="images/soie.svg" alt="Soie logo">
-			Soie
-		</a>
-	</h1>
-	<nav id="network" aria-label="Network">
+	<div class="top">
+		<h1>
+			<a href="./">
+				<img src="images/slitaz-spider-red.svg" alt="SliTaz logo" width="40" height="40">
+				Soie
+			</a>
+		</h1>
+		<nav id="network" aria-label="SliTaz network">
+			<ul>
+				<li><a href="https://www.slitaz.org/">Home</a></li>
+				<li><a href="https://doc.slitaz.org/">Doc</a></li>
+				<li><a href="https://wiki.slitaz.org/">Wiki</a></li>
+				<li><a href="https://maille.slitaz.org/">Forum</a></li>
+				<li><a href="https://filature.slitaz.org/bugs">Bugs</a></li>
+				<li><a href="https://hg.slitaz.org/?sort=lastchange">Repos</a></li>
+			</ul>
+		</nav>
+		<label for="nav-toggle" id="nav-burger" aria-label="Menu">&#9776;</label>
+	</div>
+	<nav id="nav" aria-label="Site">
 		<ul>
-			<li><a href="https://www.slitaz.org/">SliTaz</a></li>
+			<li><a href="./" class="on">Soie</a></li>
 			<li><a href="#why">Why</a></li>
 			<li><a href="#bench">Benchmarks</a></li>
 			<li><a href="https://hg.slitaz.org/soie">Source</a></li>
-			<li><a href="#get" class="button">Get it</a></li>
+			<li class="tab"><a href="#get">Get it</a></li>
 		</ul>
 	</nav>
-	<label for="nav-toggle" id="nav-burger" aria-label="Menu">&#9776;</label>
-</div></header>
+</header>
 
 <!-- Lead -->
 <section class="lead">

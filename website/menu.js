@@ -6,7 +6,7 @@
 (function () {
 	var toggle = document.getElementById('nav-toggle');
 	var header = document.getElementById('header');
-	var links = document.querySelectorAll('#network a');
+	var links = document.querySelectorAll('#header a');
 	var i;
 
 	if (!toggle || !header)
