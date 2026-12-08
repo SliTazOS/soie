@@ -987,18 +987,35 @@ static int place(struct box *gb, float W, float H, struct tracks *cols,
 	return n;
 }
 
+/* Does a span cross a flexible track (an fr maximum)? */
+static int span_flexible(const struct tracks *t, int a, int b)
+{
+	int i;
+
+	for (i = a; i < b && i < t->n; i++)
+		if (!t->t[i].gone && t->t[i].max.kind == TK_FR)
+			return 1;
+	return 0;
+}
+
 /*
  * An item over several tracks, a to b: what its min and max
  * contributions exceed of those tracks (their fixed sizes, else their
- * content sizes so far) and of the gutters between is shared equally
- * by the tracks sized by their content (CSS Grid 12.5, step 3,
- * simplified: no order by span, no growth limits).
+ * content sizes so far) and of the gutters between is shared by the
+ * tracks sized by their content (CSS Grid 12.5, steps 3 and 4,
+ * simplified: no order by span, no growth limits). An item that
+ * crosses a flexible track grows only the flexible tracks with an
+ * intrinsic minimum, in the ratio of their fr when those add up to 1
+ * or more (step 4): an icon in an auto column, a paragraph over it
+ * and a 1fr column left the auto column at the icon's width, where it
+ * took the paragraph's whole width and the title went one letter a
+ * line.
  */
 static void span_contribution(struct tracks *t, int a, int b, float mn,
 	float mx, float avail, float g)
 {
-	float smin = 0, smax = 0, e, emax;
-	int i, n = 0, nl = 0;
+	float smin = 0, smax = 0, e, emax, fr = 0;
+	int i, n = 0, nl = 0, flex = span_flexible(t, a, b);
 
 	for (i = a; i < b && i < t->n; i++) {
 		struct track *k = &t->t[i];
@@ -1017,23 +1034,31 @@ static void span_contribution(struct tracks *t, int a, int b, float mn,
 		} else {
 			smin += k->cmin;
 			smax += k->cmax > k->cmin ? k->cmax : k->cmin;
-			n++;
+			if (!flex || k->max.kind == TK_FR) {
+				n++;
+				fr += flex ? k->max.v : 0;
+			}
 		}
 	}
 	if (!n)
 		return;
 	g *= (float)(nl > 1 ? nl - 1 : 0);
-	e = (mn - smin - g) / (float)n;
-	emax = (mx - smax - g) / (float)n;
+	e = mn - smin - g;
+	emax = mx - smax - g;
 	for (i = a; i < b && i < t->n; i++) {
 		struct track *k = &t->t[i];
+		float part = 1 / (float)n;
 
-		if (k->gone || k->min.kind == TK_LEN || k->min.kind == TK_PCT)
+		if (k->gone || k->min.kind == TK_LEN || k->min.kind == TK_PCT ||
+		    (flex && k->max.kind != TK_FR))
 			continue;
+		if (flex && fr >= 1)
+			part = k->max.v / fr;
 		if (emax > 0)
-			k->cmax = (k->cmax > k->cmin ? k->cmax : k->cmin) + emax;
+			k->cmax = (k->cmax > k->cmin ? k->cmax : k->cmin) +
+				emax * part;
 		if (e > 0)
-			k->cmin += e;
+			k->cmin += e * part;
 		if (k->cmax < k->cmin)
 			k->cmax = k->cmin;
 	}
@@ -1042,7 +1067,7 @@ static void span_contribution(struct tracks *t, int a, int b, float mn,
 static void column_contributions(struct tracks *cols, struct gitem *v, int n,
 	float avail, float g)
 {
-	int i;
+	int i, pass;
 
 	for (i = 0; i < n; i++) {
 		float mn, mx;
@@ -1055,14 +1080,18 @@ static void column_contributions(struct tracks *cols, struct gitem *v, int n,
 		if (mx > cols->t[v[i].c0].cmax)
 			cols->t[v[i].c0].cmax = mx;
 	}
-	for (i = 0; i < n; i++) {
-		float mn, mx;
+	/* the items over flexible tracks after the others (step 4) */
+	for (pass = 0; pass < 2; pass++)
+		for (i = 0; i < n; i++) {
+			float mn, mx;
 
-		if (v[i].c1 - v[i].c0 < 2)
-			continue;
-		box_sizes(v[i].b, &mn, &mx);
-		span_contribution(cols, v[i].c0, v[i].c1, mn, mx, avail, g);
-	}
+			if (v[i].c1 - v[i].c0 < 2 ||
+			    span_flexible(cols, v[i].c0, v[i].c1) != pass)
+				continue;
+			box_sizes(v[i].b, &mn, &mx);
+			span_contribution(cols, v[i].c0, v[i].c1, mn, mx,
+				avail, g);
+		}
 }
 
 float layout_grid(struct box *gb, float cbh)
@@ -1081,7 +1110,7 @@ float layout_grid(struct box *gb, float cbh)
 	float total, xoff = 0, yoff = 0, xs = 0, ys = 0;
 	struct gitem *av = NULL;
 	float *rasc;		/* per row as baseline_item() says */
-	int n, i, nav = 0;
+	int n, i, j, nav = 0;
 
 	n = place(gb, W, H, &cols, &rows, &v, cg, rg, &av, &nav);
 	for (i = 0; i < rows.n; i++)
@@ -1132,10 +1161,12 @@ float layout_grid(struct box *gb, float cbh)
 		if (g > rows.t[i].cmax)
 			rows.t[i].cmax = g;
 	}
-	for (i = 0; i < n; i++)
-		if (v[i].r1 - v[i].r0 > 1)
-			span_contribution(&rows, v[i].r0, v[i].r1, v[i].oh,
-				v[i].oh, H, rg);
+	for (j = 0; j < 2; j++)
+		for (i = 0; i < n; i++)
+			if (v[i].r1 - v[i].r0 > 1 &&
+			    span_flexible(&rows, v[i].r0, v[i].r1) == j)
+				span_contribution(&rows, v[i].r0, v[i].r1,
+					v[i].oh, v[i].oh, H, rg);
 	size_tracks(&rows, H, rg);
 	if (H < 0 && (lo >= 0 || hi >= 0)) {
 		/* an automatic height within min-height and max-height:

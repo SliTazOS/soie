@@ -5,6 +5,16 @@ All notable changes to Soie. The format follows
 follow [Semantic Versioning](https://semver.org/). The reasons behind
 each change are in [DECISIONS.md](DECISIONS.md).
 
+## [Unreleased]
+
+### Fixed
+- Grid: an item that spans an `auto` track and a `1fr` track no longer
+  widens the `auto` track; only the flexible tracks grow for it (CSS
+  Grid 12.5, step 4). Cards made of an icon in an `auto` column, a
+  title in a `minmax(0, 1fr)` column and a paragraph over both had
+  the icon's column as wide as the paragraph, and the title one
+  letter a line (slitaz.org support page).
+
 ## [0.2.0] - 2026-12-08
 
 ### Added
@@ -729,6 +739,7 @@ each change are in [DECISIONS.md](DECISIONS.md).
 - Browsers: xsoie (X11), wsoie (Wayland), SoieView (GTK 3 widget).
 - soie-render, a headless renderer for tests and screenshots.
 
+[Unreleased]: https://hg.slitaz.org/soie/rev/tip
 [0.2.0]: https://hg.slitaz.org/soie/rev/0.2.0
 [0.1.12]: https://hg.slitaz.org/soie/rev/0.1.12
 [0.1.11]: https://hg.slitaz.org/soie/rev/0.1.11
