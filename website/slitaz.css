@@ -9,6 +9,10 @@
  * ornament. Corners barely rounded, hairlines, a little air between
  * the cells; no shadow, no gradient, no pill.
  *
+ * A drop of orange is SliTaz itself and "mind this": the dot of a hero,
+ * a warning, a state to look at, what to notice in code. Red is what you
+ * act on; orange is never a button, a link or a background.
+ *
  * Plain CSS that Soie renders as well as Firefox: flexbox and grid; no
  * web font, no framework, no JavaScript needed. Dark follows the system;
  * a site with a theme switch sets data-theme on <html>.
@@ -28,6 +32,7 @@
 	color-scheme: light;
 	--red:    #e74c3c;	/* the thread, and the buttons under black text */
 	--red-up: #ff6a5a;	/* red under the pointer */
+	--orange: #e67e22;	/* SliTaz itself and "mind this", never an action */
 	--ink:    #141414;	/* text on red */
 	--bg:     #ffffff;
 	--band:   #ebebeb;
@@ -130,6 +135,9 @@ pre {
 }
 pre code { background: none; padding: 0; color: inherit; font-size: 1em; }
 pre a { color: #ff6a5a; }
+/* In code, b is what to notice (the prompt, a value), i a comment */
+pre b { color: var(--orange); font-weight: 400; }
+pre i { color: #a6a6a6; font-style: normal; }
 
 blockquote {
 	margin: 0 0 1.2rem;
@@ -148,10 +156,14 @@ blockquote {
  *
  *   <header id="header">
  *     <input type="checkbox" id="nav-toggle">
- *     <div class="top"> h1 > a > img, nav#network > ul,
+ *     <div class="top"> .brand > a > img, nav#network > ul,
  *       [button#theme-toggle], label#nav-burger </div>
  *     <nav id="nav"> ul > li > a[.on], li.tab > a </nav>
  *   </header>
+ *
+ * .brand is the name of the site: a <p class="brand"> where each page has
+ * its own h1 (a wiki, a forum), the h1 itself where it is the only one.
+ * A bare h1 in the header is styled the same.
  */
 #header {
 	background: var(--head);
@@ -168,15 +180,20 @@ blockquote {
 	gap: 1rem;
 }
 /* The site name takes the room left, the rest goes to the right */
-#header h1 { margin: 0 auto 0 0; font-size: 1.3rem; font-weight: 800; }
-#header h1 a {
+#header .brand, #header h1 {
+	margin: 0 auto 0 0;
+	font-size: 1.3rem;
+	font-weight: 800;
+	line-height: 1.2;
+}
+#header .brand a, #header h1 a {
 	display: flex;
 	align-items: center;
 	gap: .55rem;
 	color: var(--head-text);
 	text-decoration: none;
 }
-#header h1 img { width: 30px; height: 30px; display: block; }
+#header .brand img, #header h1 img { width: 30px; height: 30px; display: block; }
 #nav-toggle, #nav-burger { display: none; }
 #network ul, #nav ul {
 	display: flex;
@@ -264,6 +281,31 @@ blockquote {
 }
 .pills { display: flex; flex-wrap: wrap; gap: .4rem; }
 
+/* A tag: a small label that is not a link. With a state it gets a dot:
+ * grey when all is well, orange to look at it, red when it is broken.
+ *   <span class="tag">i486</span> <span class="tag warn">Unchecked</span> */
+.tag {
+	display: inline-block;
+	padding: .1rem .55rem;
+	border: 1px solid var(--line);
+	border-radius: 3px;
+	background: var(--bg);
+	color: var(--text);
+	font: 700 .78rem/1.5 var(--mono);
+	white-space: nowrap;
+}
+.tag.ok::before, .tag.warn::before, .tag.bad::before {
+	content: "";
+	display: inline-block;
+	width: .7em;
+	height: .7em;
+	margin-right: .5em;
+	border-radius: 50%;
+	background: var(--muted);
+}
+.tag.warn::before { background: var(--orange); }
+.tag.bad::before { background: var(--red); }
+
 /* An icon lives in a tile: black in both themes like the header, as
  * tall as a button so the two line up, the drawing in red. In an
  * .icon-row the tile and what it goes with sit side by side.
@@ -308,7 +350,7 @@ blockquote {
 	width: .6em;
 	height: .6em;
 	margin-right: .7em;
-	background: var(--red);
+	background: var(--orange);
 	border-radius: 50%;
 }
 .lead h2 {
@@ -403,6 +445,16 @@ blockquote {
 	margin-bottom: 2rem;
 }
 .note { color: var(--muted); font-size: .9rem; margin-top: 1.4rem; }
+/* Mind this: a cell with an orange edge */
+.warning {
+	margin: 0 0 1.2rem;
+	padding: .9rem 1.2rem;
+	background: var(--card);
+	border: 1px solid var(--line);
+	border-left: 3px solid var(--orange);
+	border-radius: var(--radius);
+}
+.warning > :last-child { margin-bottom: 0; }
 
 /*
  * 8. The thread: a list hangs on a red line, a round knot for each
