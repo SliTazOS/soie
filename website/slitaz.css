@@ -577,7 +577,10 @@ input[type="submit"]:hover { background: var(--red-up); }
 		padding: .2rem .4rem;
 		cursor: pointer;
 	}
-	.top { flex-wrap: wrap; }
+	/* The first row keeps the height of the bar when the menu opens
+	 * under it: the spider and the name do not move */
+	.top { flex-wrap: wrap; row-gap: 0; }
+	#header .brand a, #header h1 a { min-height: 54px; }
 	#network, #nav { display: none; }
 	#nav-toggle:checked ~ .top #network {
 		display: block;
