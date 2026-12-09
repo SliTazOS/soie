@@ -4033,10 +4033,16 @@ compiled alone.
   0.3; public functions added: soie/canvas.h (soie_canvas_op() and
   the ten others), soie_xml_parse(). WPT flexbox 66 % and grid 53 %
   unchanged; soie and xsoie packages 923 KB.
+- 0.2.1 (2026-12-09): two layout fixes the new SliTaz sites showed. In
+  a grid, an item over an auto and a 1fr track grew the auto track
+  (the support page's cards); a flex container that wraps, of auto
+  height, left its line at the top of its min-height (every site's
+  header on a phone). Same soname and extension ABI 0.3, no public
+  function added. WPT flexbox 66 % and grid 53 % unchanged.
 - The site's figures are rounded so that they stay true across
   releases: "under 50,000 lines of code" (tools/loc.sh: 45,503 in
   0.1.2, 47,548 in 0.1.3, 51,661 in 0.1.4, 53,444 in 0.1.5, 54,517
-  in 0.1.6, 54,709 in 0.1.7, 55,353 in 0.1.8, 56,887 in 0.1.9, 57,021 in 0.1.10, 58,700 in 0.1.11, 59,749 in 0.1.12, 64,518 in 0.2.0 with the canvas: "under 50,000" became
+  in 0.1.6, 54,709 in 0.1.7, 55,353 in 0.1.8, 56,887 in 0.1.9, 57,021 in 0.1.10, 58,700 in 0.1.11, 59,749 in 0.1.12, 64,518 in 0.2.0 with the canvas, 64,548 in 0.2.1: "under 50,000" became
   "under 55,000", then "under 60,000", then "under 65,000";
   "about 45,000" was out of date one release later). At each release, check them all the
   same: tools/loc.sh, the WPT percentages (tests/wpt/run.sh; the site

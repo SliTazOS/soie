@@ -12,7 +12,7 @@
 
 #define SOIE_VERSION_MAJOR 0
 #define SOIE_VERSION_MINOR 2
-#define SOIE_VERSION_PATCH 0
+#define SOIE_VERSION_PATCH 1
 
 #include "dom.h"
 #include "html.h"

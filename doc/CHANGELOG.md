@@ -5,7 +5,7 @@ All notable changes to Soie. The format follows
 follow [Semantic Versioning](https://semver.org/). The reasons behind
 each change are in [DECISIONS.md](DECISIONS.md).
 
-## [Unreleased]
+## [0.2.1] - 2026-12-09
 
 ### Fixed
 - Grid: an item that spans an `auto` track and a `1fr` track no longer
@@ -744,7 +744,7 @@ each change are in [DECISIONS.md](DECISIONS.md).
 - Browsers: xsoie (X11), wsoie (Wayland), SoieView (GTK 3 widget).
 - soie-render, a headless renderer for tests and screenshots.
 
-[Unreleased]: https://hg.slitaz.org/soie/rev/tip
+[0.2.1]: https://hg.slitaz.org/soie/rev/0.2.1
 [0.2.0]: https://hg.slitaz.org/soie/rev/0.2.0
 [0.1.12]: https://hg.slitaz.org/soie/rev/0.1.12
 [0.1.11]: https://hg.slitaz.org/soie/rev/0.1.11
