@@ -529,6 +529,22 @@ float layout_flex(struct box *f, float cbh)
 		/* a definite cross size: single lines fill it */
 		float cross_avail = row ? H : W;
 
+		if (row && cross_avail < 0 && wrap && (lo >= 0 || hi >= 0)) {
+			/* lines of auto height that may wrap: the container
+			 * is their height within its min and max heights,
+			 * and align-content shares the difference (CSS
+			 * Flexbox 9.4 steps 15 and 16). A bar with
+			 * min-height and flex-wrap kept its one line at
+			 * the top, align-items: center or not. */
+			float c = cross_total;
+
+			if (hi >= 0 && c > hi)
+				c = hi;
+			if (lo >= 0 && c < lo)
+				c = lo;
+			if (c != cross_total)
+				cross_avail = c;
+		}
 		if (cross_avail >= 0 && nlines == 1 && !wrap) {
 			lcross[0] = cross_avail, cross_total = cross_avail;
 		} else if (row && nlines == 1 && !wrap) {

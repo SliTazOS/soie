@@ -14,6 +14,11 @@ each change are in [DECISIONS.md](DECISIONS.md).
   title in a `minmax(0, 1fr)` column and a paragraph over both had
   the icon's column as wide as the paragraph, and the title one
   letter a line (slitaz.org support page).
+- Flexbox: a container that wraps, of automatic height, keeps its lines
+  within its `min-height` and `max-height` and `align-content` shares
+  the difference (CSS Flexbox 9.4, steps 15 and 16). The SliTaz header
+  on a phone, `flex-wrap: wrap; min-height: 54px; align-items: center`,
+  had its one line at the top of the bar.
 
 ## [0.2.0] - 2026-12-08
 
