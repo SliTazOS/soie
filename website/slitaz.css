@@ -9,7 +9,8 @@
  * ornament. Corners barely rounded, hairlines, a little air between
  * the cells; no shadow, no gradient, no pill.
  *
- * A drop of orange is SliTaz itself and "mind this": the dot of a hero,
+ * A drop of orange is SliTaz itself and "mind this": the spider of the
+ * header, the dot of a hero, the field being typed in,
  * a warning, a state to look at, what to notice in code. Red is what you
  * act on; orange is never a button, a link or a background.
  *
@@ -540,6 +541,12 @@ input[type="submit"] {
 	cursor: pointer;
 }
 input[type="submit"]:hover { background: var(--red-up); }
+/* The field being typed in: one orange border, thicker, no outline on top */
+input:focus, select:focus, textarea:focus {
+	outline: none;
+	border-color: var(--orange);
+	box-shadow: 0 0 0 1px var(--orange);
+}
 
 /* 10. Footer: black as the header, in both themes */
 #footer {
