@@ -100,7 +100,8 @@ body {
 	font: 16px/1.6 var(--sans);
 }
 
-a { color: var(--link); }
+/* A link is its colour: no line under it */
+a { color: var(--link); text-decoration: none; }
 img { max-width: 100%; }
 a:focus-visible, button:focus-visible, label:focus-visible {
 	outline: 2px solid var(--red);
@@ -420,7 +421,7 @@ blockquote {
 }
 .cards.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .card h3 { margin: 0 0 .5rem; }
-.card h3 a { color: inherit; text-decoration-color: var(--red); text-underline-offset: .22em; }
+.card h3 a { color: inherit; }
 .card h3 a:hover { color: var(--link); }
 .card p { margin: 0; font-size: .93rem; line-height: 1.6; }
 .card p + p, .card p + .pills, .card .pills + p { margin-top: 1rem; }
