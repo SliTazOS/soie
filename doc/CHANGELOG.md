@@ -5,6 +5,21 @@ All notable changes to Soie. The format follows
 follow [Semantic Versioning](https://semver.org/). The reasons behind
 each change are in [DECISIONS.md](DECISIONS.md).
 
+## [Unreleased]
+
+### Changed
+- `make` ends with what it built and what it skipped, and for each
+  part skipped the pkg-config packages missing (or QuickJS for
+  `ext/script.so`): there is no configure step to say it before.
+- README: `make` before `make install` (which builds what is not
+  built, as root otherwise), what each part needs, QuickJS missing
+  from most distributions means no JavaScript, where to report bugs.
+
+### Fixed
+- The GTK widget and gsoie are built only when the shell's libraries
+  (GnuTLS, zlib, libpng) are there too, not on GTK 3 alone: `make`
+  failed on a system with GTK but without GnuTLS headers.
+
 ## [0.2.1] - 2026-12-09
 
 ### Fixed
