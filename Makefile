@@ -42,6 +42,10 @@ EXTDIR = $(PREFIX)/lib/soie/ext
 INTERNAL = lib/internal.h lib/parser.h lib/tags.h lib/css.h lib/props.h \
 	lib/layout.h lib/font.h lib/paint.h lib/image.h
 
+# The pkg-config packages of a list that are not there, for the
+# summary `make` prints of what it built and what it skipped.
+missing = $(shell for p in $(1); do pkg-config --exists $$p || printf '%s ' $$p; done)
+
 # The X11 browser when its toolkit and shell libraries are there
 SHELL_PKGS = gnutls zlib libpng
 X_PKGS = x11 xext
@@ -55,8 +59,9 @@ ifeq ($(shell pkg-config --exists wayland-client wayland-cursor xkbcommon \
 WSOIE = browser/wsoie
 endif
 
-# The GTK 3 widget (libsoie-gtk) and its demo, when GTK 3 is there
-ifeq ($(shell pkg-config --exists gtk+-3.0 && echo y),y)
+# The GTK 3 widget (libsoie-gtk) and its demo, when GTK 3 and the
+# shell's libraries are there
+ifeq ($(shell pkg-config --exists gtk+-3.0 $(SHELL_PKGS) && echo y),y)
 GTK = gtk/libsoie-gtk.so.$(SOVERSION) gtk/gsoie
 endif
 
@@ -95,6 +100,25 @@ endif
 
 all: lib/libsoie.a lib/libsoie.so.$(SOVERSION) tools/soie-render $(XSOIE) \
 	$(WSOIE) $(GTK) $(EXTS) $(PCS)
+	@echo "Built: libsoie soie-render $(notdir $(XSOIE) $(WSOIE) $(GTK) $(EXTS))"
+ifeq ($(XSOIE),)
+	@echo "Skipped xsoie, missing: $(call missing,$(SHELL_PKGS) $(X_PKGS))"
+endif
+ifeq ($(WSOIE),)
+	@echo "Skipped wsoie, missing: $(call missing,$(SHELL_PKGS) wayland-client wayland-cursor xkbcommon wayland-protocols) $(if $(shell command -v wayland-scanner),,wayland-scanner)"
+endif
+ifeq ($(GTK),)
+	@echo "Skipped libsoie-gtk and gsoie, missing: $(call missing,gtk+-3.0 $(SHELL_PKGS))"
+endif
+ifeq ($(filter ext/webp.so,$(EXTS)),)
+	@echo "Skipped ext/webp.so, missing: libwebp"
+endif
+ifeq ($(filter ext/media.so,$(EXTS)),)
+	@echo "Skipped ext/media.so, missing: $(call missing,$(MEDIA_PKGS))"
+endif
+ifeq ($(filter ext/script.so,$(EXTS)),)
+	@echo "Skipped ext/script.so (no JavaScript): make QUICKJS_SRC=<unpacked quickjs-2026-06-04>"
+endif
 
 lib/libsoie.a: $(LIB_OBJS)
 	rm -f $@

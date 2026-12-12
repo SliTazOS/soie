@@ -20,10 +20,13 @@ The repository is https://hg.slitaz.org/soie (Mercurial). A read-only
 git mirror is at https://github.com/SliTazOS/soie: pull requests there
 are welcome, they are read and imported by hand into Mercurial
 (`tools/pr-import.sh`). Bugs and ideas: https://maille.slitaz.org/tags/soie
+(the forum, an account to post), or https://bugs.slitaz.org. What comes
+next: `doc/TODO.md`.
 
 ## Build
 
-    make                # libsoie, tools/soie-render, the browsers and extensions it can
+    make                # libsoie, tools/soie-render, the browsers and extensions it can,
+                        # then a list of what it skipped and the libraries missing
     make XSOIE=         # without browser/xsoie, even with its libraries there
     make WSOIE=         # the same for browser/wsoie
     make check          # unit tests and the local corpus, no network
@@ -31,10 +34,16 @@ are welcome, they are read and imported by hand into Mercurial
     make check-css      # fetches css-parsing-tests, runs it (Python 3)
     make asan           # the tests under AddressSanitizer (gcc-83) in asan-build/
     make asan-sites     # the same, and sites rendered whole (tools/asan.sh -m first)
-    make install PREFIX=/usr DESTDIR=...
+    make install PREFIX=/usr DESTDIR=...   # after make, as root: it builds what is not built
 
 Needs a C99 compiler, GNU make, pkg-config, FreeType, libpng, libjpeg
-and (optional, `make HARFBUZZ=0`) HarfBuzz.
+and (optional, `make HARFBUZZ=0`) HarfBuzz. There is no configure
+step: `make` builds each part whose libraries pkg-config finds (the
+browsers need GnuTLS and zlib too, xsoie Xlib and libXext, gsoie
+GTK 3) and says which it skipped; `make browser/xsoie` or `make
+gtk/gsoie` builds one part alone. Distributions usually lack QuickJS
+2026-06-04: without it there is no JavaScript (sites then say it is
+off), give its sources with `QUICKJS_SRC=`.
 
 Extensions are modules in `ext/`, installed in `$(PREFIX)/lib/soie/ext`:
 `cookies.so` and `block.so` need nothing, `webp.so` is built when
